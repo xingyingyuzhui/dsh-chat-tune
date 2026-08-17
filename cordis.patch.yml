@@ -1,0 +1,4 @@
+# dsh bundle layer: conversation-area font/width tuning.
+- insert:
+    - id: dsh-chat-tune
+      name: dsh-chat-tune
