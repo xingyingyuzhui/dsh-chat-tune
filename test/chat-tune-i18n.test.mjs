@@ -15,5 +15,6 @@ test('translate resolves size and family keys', () => {
   assert.equal(translate('zh', 'family.pingfang'), '苹方（PingFang SC）')
   assert.equal(translate('zh', 'line.1.75'), '标准（1.75）')
   assert.equal(translate('zh', 'paragraphSpacing'), '段落间距')
+  assert.equal(translate('zh', 'composerWidthOnly'), '仅在输入框边缘调节宽度')
   assert.equal(translate('en', 'custom'), 'Custom')
 })

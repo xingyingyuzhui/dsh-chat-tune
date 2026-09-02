@@ -74,6 +74,7 @@ export function normalizePrefs(raw) {
     paraCustom: value.paraCustom === true,
     monoFollow: value.monoFollow === true,
     composerFollow: value.composerFollow !== false,
+    composerWidthOnly: value.composerWidthOnly !== false,
   }
 }
 

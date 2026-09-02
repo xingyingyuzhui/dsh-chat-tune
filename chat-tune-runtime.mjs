@@ -3,17 +3,24 @@ import { createPrefStore } from './chat-tune-prefs.mjs'
 import { buildChatCss, SETTINGS_CSS } from './chat-tune-styles.mjs'
 import { createTranslator } from './chat-tune-i18n.mjs'
 import { registerSettings } from './chat-tune-settings.mjs'
+import {
+  buildWidthHandleCss,
+  createWidthHandleObserver,
+  widthHandleActive,
+} from './chat-tune-width-handle.mjs'
 
 export function apply(ctx) {
   const doc = document
   const store = createPrefStore(typeof localStorage === 'undefined' ? null : localStorage)
   const i18n = createTranslator(ctx)
   const t = i18n.t
+  const widthHandle = createWidthHandleObserver(doc)
 
   let styleTag = null
   const renderStyle = (prefs) => {
     const chat = prefs.enabled === false ? '' : buildChatCss(prefs)
-    const css = SETTINGS_CSS + (chat ? '\n' + chat : '')
+    const handleCss = buildWidthHandleCss(widthHandleActive(prefs))
+    const css = SETTINGS_CSS + (chat ? '\n' + chat : '') + (handleCss ? '\n' + handleCss : '')
     if (styleTag == null) {
       styleTag = doc.createElement('style')
       styleTag.setAttribute('data-dsh-chat-tune', '')
@@ -25,18 +32,25 @@ export function apply(ctx) {
     if (enabled === false) doc.body.removeAttribute('data-dsh-chat-tune')
     else doc.body.setAttribute('data-dsh-chat-tune', '')
   }
-  renderStyle(store.get())
-  setEnabled(store.get().enabled)
+  const applyWidthHandleMode = (prefs) => {
+    if (widthHandleActive(prefs)) widthHandle.start()
+    else widthHandle.stop()
+  }
+  const syncAll = (prefs) => {
+    renderStyle(prefs)
+    setEnabled(prefs.enabled)
+    applyWidthHandleMode(prefs)
+  }
 
-  const stopPrefs = store.subscribe((next) => {
-    renderStyle(next)
-    setEnabled(next.enabled)
-  })
+  syncAll(store.get())
+
+  const stopPrefs = store.subscribe(syncAll)
 
   const stopSettings = registerSettings(ctx, getReact(), store, t)
 
   ctx.effect(() => () => {
     stopPrefs()
+    widthHandle.stop()
     if (typeof stopSettings === 'function') stopSettings()
     i18n.dispose()
     if (styleTag != null) styleTag.remove()

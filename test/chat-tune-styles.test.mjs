@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildChatCss, familyStack, fontFamilyValue } from '../chat-tune-styles.mjs'
+import { buildWidthHandleCss } from '../chat-tune-width-handle.mjs'
 import { normalizePrefs } from '../chat-tune-prefs.mjs'
 
 test('familyStack returns null for system and stacks for others', () => {
@@ -53,4 +54,16 @@ test('buildChatCss applies custom line height and paragraph spacing', () => {
   assert.match(css, /:is\(ul,ol,blockquote\):not\(li :is\(ul,ol,blockquote\)\)\{margin-block:24px\}/)
   assert.match(css, /:is\(h1,h2,h3\)\{margin-block-start:48px;margin-block-end:24px\}/)
   assert.doesNotMatch(css, /pre\{/)
+})
+
+test('buildWidthHandleCss emits handle clip rule when active', () => {
+  const css = buildWidthHandleCss(true)
+  assert.match(css, /\[data-width-handle\]/)
+  assert.match(css, /top:auto/)
+  assert.match(css, /bottom:0/)
+  assert.match(css, /--dsh-chat-tune-handle-height/)
+})
+
+test('buildWidthHandleCss returns empty when inactive', () => {
+  assert.equal(buildWidthHandleCss(false), '')
 })

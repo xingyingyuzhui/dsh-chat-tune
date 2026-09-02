@@ -6,6 +6,10 @@ import {
   SIZE_STEPS, DEFAULT_SIZE, WIDTH_STEPS, SIZE_MIN, SIZE_MAX,
 } from '../chat-tune-prefs.mjs'
 
+test('normalizePrefs keeps composerWidthOnly false when explicit', () => {
+  assert.equal(normalizePrefs({ composerWidthOnly: false }).composerWidthOnly, false)
+})
+
 test('normalizePrefs applies defaults', () => {
   const p = normalizePrefs(null)
   assert.equal(p.fontSize, 16)
@@ -15,6 +19,7 @@ test('normalizePrefs applies defaults', () => {
   assert.equal(p.paragraphSpacing, 16)
   assert.equal(p.enabled, true)
   assert.equal(p.composerFollow, true)
+  assert.equal(p.composerWidthOnly, true)
   assert.equal(p.monoFollow, false)
   assert.equal(p.sizeCustom, false)
   assert.equal(p.widthCustom, false)

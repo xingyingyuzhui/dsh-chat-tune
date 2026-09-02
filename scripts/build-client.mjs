@@ -13,6 +13,7 @@ function stripModule(src) {
 const parts = [
   'chat-tune-prefs.mjs',
   'chat-tune-i18n.mjs',
+  'chat-tune-width-handle.mjs',
   'chat-tune-styles.mjs',
   'chat-tune-settings.mjs',
   'chat-tune-runtime.mjs',

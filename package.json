@@ -1,6 +1,6 @@
 {
   "name": "dsh-chat-tune",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Tune the conversation area: font, width, line height, and paragraph spacing. 对话区界面设置：字号 / 字体 / 行距 / 段距 / 宽度。",
   "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "chat", "font", "width", "settings"],
   "license": "MIT",
@@ -11,7 +11,7 @@
     "./client": "./client.js",
     "./package.json": "./package.json"
   },
-  "files": ["host.js", "client.js", "chat-tune-prefs.mjs", "chat-tune-i18n.mjs", "chat-tune-styles.mjs", "chat-tune-settings.mjs", "chat-tune-runtime.mjs", "cordis.patch.yml", "README.md", "LICENSE"],
+  "files": ["host.js", "client.js", "chat-tune-prefs.mjs", "chat-tune-i18n.mjs", "chat-tune-styles.mjs", "chat-tune-width-handle.mjs", "chat-tune-settings.mjs", "chat-tune-runtime.mjs", "cordis.patch.yml", "README.md", "LICENSE"],
   "engines": { "node": ">=20" },
   "repository": {
     "type": "git",

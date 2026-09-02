@@ -31,12 +31,14 @@ dsh plugin --profile web add link:/abs/path/to/dsh-chat-tune
 | 显示宽度 | 窄 640 / 标准 748 / 宽 900 / 超宽 1100 / 自定义（480–2000px） |
 | 代码块跟随 | 打开时代码块改用所选字体（默认保持等宽） |
 | 输入框跟随 | 打开时底部输入框宽度同步内容宽度（默认开启） |
+| 输入框边缘调宽 | 开启后，宽度拖拽把手仅在底部输入框两侧生效，消息区中部不再误触（默认开启） |
 
 ## 原理
 
 - 正文字号/字族/行距覆盖官方 seam：`--dsw-font-markdown-base` / `-h1..h4`（完整 `font` 简写）
 - 段落间距改消息列里 `p` / 列表 / 标题的 `margin-block`
 - 内容宽度：`composerFollow` 开启时写在会话根 `[data-phase]` 上的 `--dsh-chat-content-width` 与 `--dsh-composer-card-max-width`；关闭时只改消息列
+- 输入框边缘调宽：`composerWidthOnly` 开启时裁剪官方 `[data-width-handle]` 热区，并用 `ResizeObserver` 同步 `[data-composer-seat]` 高度到 `--dsh-chat-tune-handle-height`
 - 代码字体：`--ds-font-family-code`
 - 选择器挂在 `body[data-dsh-chat-tune]` 下
 - 偏好存 `localStorage`（`dsh-chat-tune:prefs`）

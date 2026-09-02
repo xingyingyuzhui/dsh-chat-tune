@@ -85,6 +85,7 @@ function normalizePrefs(raw) {
     paraCustom: value.paraCustom === true,
     monoFollow: value.monoFollow === true,
     composerFollow: value.composerFollow !== false,
+    composerWidthOnly: value.composerWidthOnly !== false,
   }
 }
 
@@ -139,6 +140,7 @@ const COPY = {
     paragraphSpacing: '段落间距',
     monoFollow: '代码块跟随正文字体',
     composerFollow: '输入框跟随内容宽度',
+    composerWidthOnly: '仅在输入框边缘调节宽度',
     custom: '自定义',
     'size.13': '小（13px）',
     'size.14': '偏小（14px）',
@@ -176,6 +178,7 @@ const COPY = {
     paragraphSpacing: 'Paragraph spacing',
     monoFollow: 'Code blocks follow body font',
     composerFollow: 'Composer follows content width',
+    composerWidthOnly: 'Resize width at composer edges only',
     custom: 'Custom',
     'size.13': 'Small (13px)',
     'size.14': 'Slim (14px)',
@@ -246,6 +249,105 @@ function createTranslator(ctx) {
     subscribe() { return function () {} },
     dispose() {},
   }
+}
+
+// Clip official [data-width-handle] to the composer seat height.
+
+const WIDTH_HANDLE_ATTR = 'data-dsh-chat-tune-width-only'
+const WIDTH_HANDLE_HEIGHT_VAR = '--dsh-chat-tune-handle-height'
+const WIDTH_HANDLE_FALLBACK_PX = 152
+
+const SEAT_SELECTOR = '[data-composer-seat]'
+const CONVERSATION_SELECTOR = '[data-slot="conversation"]'
+
+function buildWidthHandleCss(active) {
+  if (!active) return ''
+  return [
+    `body[data-dsh-chat-tune][${WIDTH_HANDLE_ATTR}] [data-width-handle]{`,
+    'top:auto;',
+    'bottom:0;',
+    `height:var(${WIDTH_HANDLE_HEIGHT_VAR},${WIDTH_HANDLE_FALLBACK_PX}px);`,
+    '}',
+  ].join('')
+}
+
+function widthHandleActive(prefs) {
+  return prefs.enabled !== false && prefs.composerWidthOnly !== false
+}
+
+function createWidthHandleObserver(doc) {
+  let seatObserver = null
+  let domObserver = null
+  let boundSeat = null
+  let active = false
+
+  function publishHeight(px) {
+    const root = doc.documentElement
+    if (root == null) return
+    const n = Number(px)
+    const height = Number.isFinite(n) && n > 0 ? Math.round(n) : WIDTH_HANDLE_FALLBACK_PX
+    root.style.setProperty(WIDTH_HANDLE_HEIGHT_VAR, `${height}px`)
+  }
+
+  function clearHeight() {
+    doc.documentElement?.style.removeProperty(WIDTH_HANDLE_HEIGHT_VAR)
+  }
+
+  function unbindSeat() {
+    seatObserver?.disconnect()
+    seatObserver = null
+    boundSeat = null
+  }
+
+  function bindSeat(seat) {
+    unbindSeat()
+    if (seat == null) {
+      publishHeight(WIDTH_HANDLE_FALLBACK_PX)
+      return
+    }
+    boundSeat = seat
+    const sync = () => publishHeight(seat.offsetHeight)
+    sync()
+    if (typeof ResizeObserver === 'undefined') return
+    seatObserver = new ResizeObserver(sync)
+    seatObserver.observe(seat)
+  }
+
+  function findSeat() {
+    return doc.querySelector(SEAT_SELECTOR)
+  }
+
+  function rebind() {
+    if (!active) return
+    bindSeat(findSeat())
+  }
+
+  function start() {
+    if (active) return
+    active = true
+    doc.body?.setAttribute(WIDTH_HANDLE_ATTR, '')
+    rebind()
+    if (typeof MutationObserver === 'undefined') return
+    const root = doc.querySelector(CONVERSATION_SELECTOR) ?? doc.body
+    if (root == null) return
+    domObserver = new MutationObserver(() => {
+      const seat = findSeat()
+      if (seat !== boundSeat) rebind()
+    })
+    domObserver.observe(root, { childList: true, subtree: true })
+  }
+
+  function stop() {
+    if (!active) return
+    active = false
+    domObserver?.disconnect()
+    domObserver = null
+    unbindSeat()
+    doc.body?.removeAttribute(WIDTH_HANDLE_ATTR)
+    clearHeight()
+  }
+
+  return { start, stop, rebind, publishHeight, clearHeight }
 }
 
 // Pure CSS generation for the chat-tune overlay. No DOM — host/tests share.
@@ -488,6 +590,7 @@ function createSettingsCard(React, store) {
       )),
       row('ct-mono', t('monoFollow'), switchEl('ct-mono', prefs.monoFollow, (v) => setField('monoFollow', v))),
       row('ct-composer', t('composerFollow'), switchEl('ct-composer', prefs.composerFollow, (v) => setField('composerFollow', v))),
+      row('ct-composer-width-only', t('composerWidthOnly'), switchEl('ct-composer-width-only', prefs.composerWidthOnly, (v) => setField('composerWidthOnly', v))),
     )
   }
 }
@@ -511,11 +614,13 @@ function apply(ctx) {
   const store = createPrefStore(typeof localStorage === 'undefined' ? null : localStorage)
   const i18n = createTranslator(ctx)
   const t = i18n.t
+  const widthHandle = createWidthHandleObserver(doc)
 
   let styleTag = null
   const renderStyle = (prefs) => {
     const chat = prefs.enabled === false ? '' : buildChatCss(prefs)
-    const css = SETTINGS_CSS + (chat ? '\n' + chat : '')
+    const handleCss = buildWidthHandleCss(widthHandleActive(prefs))
+    const css = SETTINGS_CSS + (chat ? '\n' + chat : '') + (handleCss ? '\n' + handleCss : '')
     if (styleTag == null) {
       styleTag = doc.createElement('style')
       styleTag.setAttribute('data-dsh-chat-tune', '')
@@ -527,18 +632,25 @@ function apply(ctx) {
     if (enabled === false) doc.body.removeAttribute('data-dsh-chat-tune')
     else doc.body.setAttribute('data-dsh-chat-tune', '')
   }
-  renderStyle(store.get())
-  setEnabled(store.get().enabled)
+  const applyWidthHandleMode = (prefs) => {
+    if (widthHandleActive(prefs)) widthHandle.start()
+    else widthHandle.stop()
+  }
+  const syncAll = (prefs) => {
+    renderStyle(prefs)
+    setEnabled(prefs.enabled)
+    applyWidthHandleMode(prefs)
+  }
 
-  const stopPrefs = store.subscribe((next) => {
-    renderStyle(next)
-    setEnabled(next.enabled)
-  })
+  syncAll(store.get())
+
+  const stopPrefs = store.subscribe(syncAll)
 
   const stopSettings = registerSettings(ctx, getReact(), store, t)
 
   ctx.effect(() => () => {
     stopPrefs()
+    widthHandle.stop()
     if (typeof stopSettings === 'function') stopSettings()
     i18n.dispose()
     if (styleTag != null) styleTag.remove()
