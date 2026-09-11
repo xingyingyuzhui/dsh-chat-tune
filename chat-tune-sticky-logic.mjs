@@ -1,0 +1,32 @@
+// Pure sticky-prompt policy. No DOM controllers.
+
+export const STICKY_BODY_ATTR = 'data-dsh-chat-tune-sticky'
+export const STICKY_HEAD_ATTR = 'data-dsh-chat-tune-sticky-head'
+
+export const SCROLLPORT_SELECTOR = '[data-conversation-scroll]'
+export const FLOW_SELECTOR = '[data-chat-flow]'
+export const USER_ROW_SELECTOR = [
+  '[data-chat-flow-kind="user"]',
+  '[data-chat-flow-kind="steering"]',
+].join(',')
+
+/**
+ * Last user/steering flow item whose top has reached (or passed) the scrollport top.
+ * Only that row gets position:sticky — handing off on the next user avoids
+ * pinning the first message for the whole transcript (no official turn wrappers).
+ */
+export function pickActiveUserRow(rows, scrollportTop, epsilon = 8) {
+  if (rows == null || rows.length === 0) return null
+  let active = null
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
+    if (row == null || typeof row.getBoundingClientRect !== 'function') continue
+    const top = row.getBoundingClientRect().top
+    if (top <= scrollportTop + epsilon) active = row
+  }
+  return active
+}
+
+export function stickyPromptActive(prefs) {
+  return prefs != null && prefs.enabled !== false && prefs.stickyPrompt !== false
+}

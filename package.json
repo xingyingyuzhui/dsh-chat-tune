@@ -1,8 +1,17 @@
 {
   "name": "dsh-chat-tune",
-  "version": "0.2.2",
-  "description": "Tune the conversation area: font, width, line height, and paragraph spacing. 对话区界面设置：字号 / 字体 / 行距 / 段距 / 宽度。",
-  "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "chat", "font", "width", "settings"],
+  "version": "0.4.0",
+  "description": "Tune the conversation area: font, width, line height, paragraph spacing, and Cursor-like sticky user prompts. 对话区界面设置：字号 / 字体 / 行距 / 段距 / 宽度 / 滚动钉住本轮用户消息。",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "chat",
+    "font",
+    "width",
+    "settings",
+    "sticky"
+  ],
   "license": "MIT",
   "type": "module",
   "main": "./host.js",
@@ -11,8 +20,27 @@
     "./client": "./client.js",
     "./package.json": "./package.json"
   },
-  "files": ["host.js", "client.js", "chat-tune-prefs.mjs", "chat-tune-i18n.mjs", "chat-tune-styles.mjs", "chat-tune-width-handle.mjs", "chat-tune-settings.mjs", "chat-tune-runtime.mjs", "cordis.patch.yml", "README.md", "LICENSE"],
-  "engines": { "node": ">=20" },
+  "files": [
+    "host.js",
+    "client.js",
+    "chat-tune-prefs.mjs",
+    "chat-tune-i18n.mjs",
+    "chat-tune-styles.mjs",
+    "chat-tune-width-handle.mjs",
+    "chat-tune-select.mjs",
+    "chat-tune-sticky-logic.mjs",
+    "chat-tune-sticky-styles.mjs",
+    "chat-tune-sticky.mjs",
+    "chat-tune-user-node.mjs",
+    "chat-tune-settings.mjs",
+    "chat-tune-runtime.mjs",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/xingyingyuzhui/dsh-chat-tune.git"
@@ -23,7 +51,11 @@
     "test": "npm run build:check && node --test test/*.test.mjs"
   },
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
-    "client": { "platform": "web" }
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
   }
 }

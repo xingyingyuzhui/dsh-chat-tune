@@ -14,7 +14,18 @@ export const COPY = {
     monoFollow: '代码块跟随正文字体',
     composerFollow: '输入框跟随内容宽度',
     composerWidthOnly: '仅在输入框边缘调节宽度',
+    stickyPrompt: '滚动时钉住本轮用户消息',
     custom: '自定义',
+    copy: '复制',
+    copied: '已复制',
+    edit: '重新编辑',
+    edited: '已填入输入框',
+    rewindNotice: '已撤回上一轮提问，正在重新编辑',
+    restore: '恢复原回答',
+    dismiss: '关闭提示',
+    fork: '由此分支',
+    expand: '展开全部',
+    collapse: '收起',
     'size.13': '小（13px）',
     'size.14': '偏小（14px）',
     'size.16': '标准（16px）',
@@ -52,7 +63,18 @@ export const COPY = {
     monoFollow: 'Code blocks follow body font',
     composerFollow: 'Composer follows content width',
     composerWidthOnly: 'Resize width at composer edges only',
+    stickyPrompt: 'Pin this turn\'s user message while scrolling',
     custom: 'Custom',
+    copy: 'Copy',
+    copied: 'Copied',
+    edit: 'Edit',
+    edited: 'Filled',
+    rewindNotice: 'Editing previous prompt (response rewound)',
+    restore: 'Restore',
+    dismiss: 'Dismiss',
+    fork: 'Branch from here',
+    expand: 'Expand all',
+    collapse: 'Collapse',
     'size.13': 'Small (13px)',
     'size.14': 'Slim (14px)',
     'size.16': 'Standard (16px)',
@@ -123,3 +145,8 @@ export function createTranslator(ctx) {
     dispose() {},
   }
 }
+
+export function getMessageText(key, params) {
+  return translate('zh', key, params) || (key === 'restore' ? '恢复原回答' : '已撤回上一轮提问，正在重新编辑')
+}
+

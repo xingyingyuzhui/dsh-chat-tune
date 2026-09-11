@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -14,6 +15,11 @@ const parts = [
   'chat-tune-prefs.mjs',
   'chat-tune-i18n.mjs',
   'chat-tune-width-handle.mjs',
+  'chat-tune-sticky-logic.mjs',
+  'chat-tune-sticky-styles.mjs',
+  'chat-tune-sticky.mjs',
+  'chat-tune-user-node.mjs',
+  'chat-tune-select.mjs',
   'chat-tune-styles.mjs',
   'chat-tune-settings.mjs',
   'chat-tune-runtime.mjs',
@@ -42,6 +48,15 @@ ${parts.join('\n')}
 `
 
 const next = banner + body
+
+// Validate syntax to guarantee no duplicate identifiers or parser errors across concatenated parts
+try {
+  new vm.Script(next, { filename: 'client.js' })
+} catch (err) {
+  console.error('Failed to compile generated client.js:', err)
+  process.exit(1)
+}
+
 const dest = join(root, 'client.js')
 const check = process.argv.includes('--check')
 if (check) {

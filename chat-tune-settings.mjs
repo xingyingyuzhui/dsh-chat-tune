@@ -6,8 +6,10 @@ import {
   SIZE_MIN, SIZE_MAX, WIDTH_MIN, WIDTH_MAX, LINE_MIN, LINE_MAX, PARA_MIN, PARA_MAX,
 } from './chat-tune-prefs.mjs'
 import { NS } from './chat-tune-i18n.mjs'
+import { getChatTuneSelect } from './chat-tune-select.mjs'
 
 export function createSettingsCard(React, store) {
+  const ChatTuneSelect = getChatTuneSelect(React)
   function NumberField(props) {
     const [draft, setDraft] = React.useState(null)
     React.useEffect(function () { setDraft(null) }, [props.value])
@@ -60,19 +62,12 @@ export function createSettingsCard(React, store) {
     }
 
     function select(id, options, value, onChange, numeric) {
-      const current = options.find((option) => String(option.value) === String(value))
-      const label = current ? current.label : String(value)
-      return React.createElement('div', { className: 'dsh-chat-tune-select-wrap' },
-        React.createElement('span', { className: 'dsh-chat-tune-select-sizer', 'aria-hidden': 'true' }, label),
-        React.createElement('select', {
-          id,
-          className: 'dsh-chat-tune-select',
-          value: String(value),
-          'aria-label': label,
-          onChange(e) { onChange(coerceSelectValue(e.target.value, numeric)) },
-        }, options.map((option) =>
-          React.createElement('option', { key: String(option.value), value: String(option.value) }, option.label))),
-      )
+      return React.createElement(ChatTuneSelect, {
+        id,
+        options,
+        value,
+        onChange(next) { onChange(coerceSelectValue(next, numeric)) },
+      })
     }
 
     function switchEl(id, checked, onChange) {
@@ -131,6 +126,7 @@ export function createSettingsCard(React, store) {
       row('ct-mono', t('monoFollow'), switchEl('ct-mono', prefs.monoFollow, (v) => setField('monoFollow', v))),
       row('ct-composer', t('composerFollow'), switchEl('ct-composer', prefs.composerFollow, (v) => setField('composerFollow', v))),
       row('ct-composer-width-only', t('composerWidthOnly'), switchEl('ct-composer-width-only', prefs.composerWidthOnly, (v) => setField('composerWidthOnly', v))),
+      row('ct-sticky-prompt', t('stickyPrompt'), switchEl('ct-sticky-prompt', prefs.stickyPrompt, (v) => setField('stickyPrompt', v))),
     )
   }
 }

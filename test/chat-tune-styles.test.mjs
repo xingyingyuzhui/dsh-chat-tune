@@ -67,3 +67,9 @@ test('buildWidthHandleCss emits handle clip rule when active', () => {
 test('buildWidthHandleCss returns empty when inactive', () => {
   assert.equal(buildWidthHandleCss(false), '')
 })
+
+test('buildChatCss protects composer input from paragraph spacing pollution', () => {
+  const css = buildChatCss(normalizePrefs({ paragraphSpacing: 24 }))
+  assert.match(css, /\[data-composer-input\]/)
+  assert.match(css, /margin:0!important;margin-block:0!important/)
+})

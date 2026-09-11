@@ -86,6 +86,7 @@ function normalizePrefs(raw) {
     monoFollow: value.monoFollow === true,
     composerFollow: value.composerFollow !== false,
     composerWidthOnly: value.composerWidthOnly !== false,
+    stickyPrompt: value.stickyPrompt !== false,
   }
 }
 
@@ -141,7 +142,18 @@ const COPY = {
     monoFollow: '代码块跟随正文字体',
     composerFollow: '输入框跟随内容宽度',
     composerWidthOnly: '仅在输入框边缘调节宽度',
+    stickyPrompt: '滚动时钉住本轮用户消息',
     custom: '自定义',
+    copy: '复制',
+    copied: '已复制',
+    edit: '重新编辑',
+    edited: '已填入输入框',
+    rewindNotice: '已撤回上一轮提问，正在重新编辑',
+    restore: '恢复原回答',
+    dismiss: '关闭提示',
+    fork: '由此分支',
+    expand: '展开全部',
+    collapse: '收起',
     'size.13': '小（13px）',
     'size.14': '偏小（14px）',
     'size.16': '标准（16px）',
@@ -179,7 +191,18 @@ const COPY = {
     monoFollow: 'Code blocks follow body font',
     composerFollow: 'Composer follows content width',
     composerWidthOnly: 'Resize width at composer edges only',
+    stickyPrompt: 'Pin this turn\'s user message while scrolling',
     custom: 'Custom',
+    copy: 'Copy',
+    copied: 'Copied',
+    edit: 'Edit',
+    edited: 'Filled',
+    rewindNotice: 'Editing previous prompt (response rewound)',
+    restore: 'Restore',
+    dismiss: 'Dismiss',
+    fork: 'Branch from here',
+    expand: 'Expand all',
+    collapse: 'Collapse',
     'size.13': 'Small (13px)',
     'size.14': 'Slim (14px)',
     'size.16': 'Standard (16px)',
@@ -250,6 +273,11 @@ function createTranslator(ctx) {
     dispose() {},
   }
 }
+
+function getMessageText(key, params) {
+  return translate('zh', key, params) || (key === 'restore' ? '恢复原回答' : '已撤回上一轮提问，正在重新编辑')
+}
+
 
 // Clip official [data-width-handle] to the composer seat height.
 
@@ -350,6 +378,1595 @@ function createWidthHandleObserver(doc) {
   return { start, stop, rebind, publishHeight, clearHeight }
 }
 
+// Pure sticky-prompt policy. No DOM controllers.
+
+const STICKY_BODY_ATTR = 'data-dsh-chat-tune-sticky'
+const STICKY_HEAD_ATTR = 'data-dsh-chat-tune-sticky-head'
+
+const SCROLLPORT_SELECTOR = '[data-conversation-scroll]'
+const FLOW_SELECTOR = '[data-chat-flow]'
+const USER_ROW_SELECTOR = [
+  '[data-chat-flow-kind="user"]',
+  '[data-chat-flow-kind="steering"]',
+].join(',')
+
+/**
+ * Last user/steering flow item whose top has reached (or passed) the scrollport top.
+ * Only that row gets position:sticky — handing off on the next user avoids
+ * pinning the first message for the whole transcript (no official turn wrappers).
+ */
+function pickActiveUserRow(rows, scrollportTop, epsilon = 8) {
+  if (rows == null || rows.length === 0) return null
+  let active = null
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
+    if (row == null || typeof row.getBoundingClientRect !== 'function') continue
+    const top = row.getBoundingClientRect().top
+    if (top <= scrollportTop + epsilon) active = row
+  }
+  return active
+}
+
+function stickyPromptActive(prefs) {
+  return prefs != null && prefs.enabled !== false && prefs.stickyPrompt !== false
+}
+
+// Sticky prompt CSS for the chat-tune-owned user bubble.
+// Official MessageItem: actions are a sibling *below* the bubble; we shadow
+// conversation.chat.node and put time+copy inside [data-dsh-chat-tune-user-bubble].
+
+const HEAD = `body[${STICKY_BODY_ATTR}] [${STICKY_HEAD_ATTR}]`
+const ROW = '[data-dsh-chat-tune-user-row]'
+const STACK = '[data-dsh-chat-tune-user-stack]'
+const BUBBLE = '[data-dsh-chat-tune-user-bubble]'
+const BODY = '[data-dsh-chat-tune-user-body]'
+const TEXT = '[data-dsh-chat-tune-user-text]'
+const ACTIONS = '[data-dsh-chat-tune-user-actions]'
+const TIME = '[data-dsh-chat-tune-user-time]'
+const COPY_BTN = '[data-dsh-chat-tune-user-copy]'
+const EDIT_BTN = '[data-dsh-chat-tune-user-edit]'
+const RETRACTED = '[data-dsh-chat-tune-retracted]'
+const REWIND_BAR = '[data-dsh-chat-tune-rewind-bar]'
+const REWIND_LEFT = '[data-dsh-chat-tune-rewind-left]'
+const REWIND_ICON = '[data-dsh-chat-tune-rewind-icon]'
+const REWIND_TEXT = '[data-dsh-chat-tune-rewind-text]'
+const REWIND_ACTIONS = '[data-dsh-chat-tune-rewind-actions]'
+const RESTORE_BTN = '[data-dsh-chat-tune-restore-btn]'
+const DISMISS_BTN = '[data-dsh-chat-tune-dismiss-btn]'
+const REFS = '[data-dsh-chat-tune-user-refs]'
+const EXTRA = '[data-dsh-chat-tune-user-extra]'
+const TOGGLE_ROW = '[data-dsh-chat-tune-user-toggle-row]'
+const TOGGLE = '[data-dsh-chat-tune-user-toggle]'
+const USER_FLOW = ':is([data-chat-flow-kind="user"],[data-chat-flow-kind="steering"])'
+
+/** Layout for the shadowed user/steering bubble (actions inside). */
+function buildUserNodeCss() {
+  return [
+    `${USER_FLOW}{`,
+    'margin-left:-16px;',
+    'margin-right:-16px;',
+    'width:calc(100% + 32px);',
+    'max-width:calc(100% + 32px);',
+    'box-sizing:border-box;',
+    '}',
+    `${ROW}{`,
+    'display:flex;',
+    'flex-direction:column;',
+    'width:100%;',
+    'gap:6px;',
+    '}',
+    `${STACK}{`,
+    'display:flex;',
+    'flex-direction:column;',
+    'width:100%;',
+    'max-width:100%;',
+    'gap:8px;',
+    'min-width:0;',
+    '}',
+    `${BUBBLE}{`,
+    'position:relative;',
+    'display:block;',
+    'box-sizing:border-box;',
+    'width:100%;',
+    'background:var(--dsw-specific-bubble);',
+    'border-radius:16px;',
+    'padding:12px 16px 14px 16px;',
+    'font-size:16px;',
+    'line-height:24px;',
+    'color:var(--dsw-alias-label-primary);',
+    'word-break:break-word;',
+    '}',
+    `${BODY}{`,
+    'position:relative;',
+    'transition:max-height 200ms ease-out;',
+    '}',
+    `${BODY}[data-collapsed]{`,
+    'max-height:180px;',
+    'overflow:hidden;',
+    '}',
+    `${BODY}[data-collapsed]::after{`,
+    'content:"";',
+    'position:absolute;',
+    'left:0;',
+    'right:0;',
+    'bottom:0;',
+    'height:64px;',
+    'background:linear-gradient(to bottom, transparent, var(--dsw-specific-bubble));',
+    'pointer-events:none;',
+    '}',
+    `${TEXT}{`,
+    'white-space:pre-wrap;',
+    'word-break:break-word;',
+    '}',
+    `${EXTRA}{`,
+    'margin:6px 0 0 0;',
+    'max-width:100%;',
+    'overflow:auto;',
+    'font-size:12px;',
+    'line-height:18px;',
+    '}',
+    `${TOGGLE_ROW}{`,
+    'display:flex;',
+    'justify-content:center;',
+    'padding-top:6px;',
+    '}',
+    `${TOGGLE}{`,
+    'display:inline-flex;',
+    'align-items:center;',
+    'justify-content:center;',
+    'gap:4px;',
+    'padding:2px 12px;',
+    'font-size:12px;',
+    'line-height:20px;',
+    'color:var(--dsw-alias-brand-primary, #4176e6);',
+    'background:color-mix(in srgb, var(--dsw-alias-brand-primary, #4176e6) 12%, transparent);',
+    'border:1px solid color-mix(in srgb, var(--dsw-alias-brand-primary, #4176e6) 24%, transparent);',
+    'border-radius:12px;',
+    'cursor:pointer;',
+    'user-select:none;',
+    'transition:background 120ms ease, color 120ms ease;',
+    '}',
+    `${TOGGLE}:hover{`,
+    'background:color-mix(in srgb, var(--dsw-alias-brand-primary, #4176e6) 20%, transparent);',
+    '}',
+    `${ACTIONS}{`,
+    'position:absolute;',
+    'right:8px;',
+    'bottom:6px;',
+    'display:flex;',
+    'align-items:center;',
+    'gap:4px;',
+    'height:26px;',
+    'padding:0 6px 0 8px;',
+    'border-radius:9999px;',
+    'background:color-mix(in srgb, var(--dsw-specific-bubble, #202b3a) 70%, transparent);',
+    'backdrop-filter:blur(8px);',
+    '-webkit-backdrop-filter:blur(8px);',
+    'box-shadow:0 1px 4px rgba(0,0,0,0.12);',
+    'opacity:0;',
+    'pointer-events:none;',
+    'transition:opacity 120ms ease, transform 120ms ease;',
+    'transform:scale(0.96);',
+    'z-index:2;',
+    '}',
+    `${TIME}{`,
+    'font-size:12px;',
+    'line-height:20px;',
+    'color:var(--dsw-alias-label-tertiary);',
+    'white-space:nowrap;',
+    'user-select:none;',
+    '}',
+    `${COPY_BTN},${EDIT_BTN}{`,
+    'display:inline-flex;',
+    'align-items:center;',
+    'justify-content:center;',
+    'width:22px;',
+    'height:22px;',
+    'padding:3px;',
+    'border:none;',
+    'border-radius:9999px;',
+    'background:transparent;',
+    'color:var(--dsw-alias-label-tertiary);',
+    'cursor:pointer;',
+    '}',
+    `${COPY_BTN}:hover,${EDIT_BTN}:hover{`,
+    'background:var(--dsw-alias-interactive-bg-hover);',
+    'color:var(--dsw-alias-label-secondary);',
+    '}',
+    `${EDIT_BTN}{`,
+    'display:none!important;',
+    '}',
+    `:is([data-chat-flow-kind="user"],[data-chat-flow-kind="steering"]):not(:has(~ :is([data-chat-flow-kind="user"],[data-chat-flow-kind="steering"]))) ${EDIT_BTN},[data-dsh-chat-tune-last-user] ${EDIT_BTN}{`,
+    'display:inline-flex!important;',
+    '}',
+    `${EDIT_BTN}[data-edited]{`,
+    'color:var(--dsw-alias-state-success-primary,#34c759)!important;',
+    '}',
+    `${RETRACTED}{`,
+    'display:none!important;',
+    '}',
+    `${REWIND_BAR}{`,
+    'display:inline-flex!important;',
+    'align-items:center!important;',
+    'justify-content:space-between!important;',
+    'margin:0 auto 10px auto!important;',
+    'align-self:center!important;',
+    'width:fit-content!important;',
+    'max-width:min(calc(100% - 32px),620px)!important;',
+    'box-sizing:border-box!important;',
+    'padding:4px 6px 4px 12px!important;',
+    'border-radius:9999px!important;',
+    'font-size:13px!important;',
+    'line-height:20px!important;',
+    'background:rgba(255,255,255,0.92)!important;',
+    'color:var(--dsw-alias-label-primary,#1e293b)!important;',
+    'border:1px solid rgba(0,0,0,0.08)!important;',
+    'backdrop-filter:blur(16px)!important;',
+    '-webkit-backdrop-filter:blur(16px)!important;',
+    'box-shadow:0 4px 20px rgba(0,0,0,0.08),0 1px 3px rgba(0,0,0,0.03)!important;',
+    'gap:12px!important;',
+    'z-index:10!important;',
+    'animation:dshChatTuneRewindPop 0.22s cubic-bezier(0.16,1,0.3,1)!important;',
+    '}',
+    `body[data-ds-dark-theme] ${REWIND_BAR}{`,
+    'background:rgba(30,32,38,0.88)!important;',
+    'color:var(--dsw-alias-label-primary,#f1f5f9)!important;',
+    'border:1px solid rgba(255,255,255,0.1)!important;',
+    'box-shadow:0 4px 20px rgba(0,0,0,0.35)!important;',
+    '}',
+    `${REWIND_LEFT}{`,
+    'display:flex!important;',
+    'align-items:center!important;',
+    'gap:8px!important;',
+    'min-width:0!important;',
+    '}',
+    `${REWIND_ICON}{`,
+    'display:inline-flex!important;',
+    'align-items:center!important;',
+    'justify-content:center!important;',
+    'width:20px!important;',
+    'height:20px!important;',
+    'border-radius:50%!important;',
+    'background:color-mix(in srgb,var(--dsw-alias-brand-primary,#4176e6) 12%,transparent)!important;',
+    'color:var(--dsw-alias-brand-primary,#4176e6)!important;',
+    'flex-shrink:0!important;',
+    '}',
+    `${REWIND_TEXT}{`,
+    'font-size:12.5px!important;',
+    'font-weight:450!important;',
+    'white-space:nowrap!important;',
+    'overflow:hidden!important;',
+    'text-overflow:ellipsis!important;',
+    '}',
+    `${REWIND_ACTIONS}{`,
+    'display:flex!important;',
+    'align-items:center!important;',
+    'gap:4px!important;',
+    'flex-shrink:0!important;',
+    '}',
+    `${RESTORE_BTN}{`,
+    'display:inline-flex!important;',
+    'align-items:center!important;',
+    'gap:4px!important;',
+    'height:26px!important;',
+    'padding:0 10px!important;',
+    'border-radius:9999px!important;',
+    'font-size:12px!important;',
+    'font-weight:500!important;',
+    'border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary,#4176e6) 24%,transparent)!important;',
+    'background:color-mix(in srgb,var(--dsw-alias-brand-primary,#4176e6) 10%,transparent)!important;',
+    'color:var(--dsw-alias-brand-primary,#4176e6)!important;',
+    'cursor:pointer!important;',
+    'user-select:none!important;',
+    'transition:background 150ms ease,border-color 150ms ease,transform 100ms ease!important;',
+    '}',
+    `${RESTORE_BTN}:hover{`,
+    'background:color-mix(in srgb,var(--dsw-alias-brand-primary,#4176e6) 18%,transparent)!important;',
+    'border-color:color-mix(in srgb,var(--dsw-alias-brand-primary,#4176e6) 36%,transparent)!important;',
+    '}',
+    `${RESTORE_BTN}:active{`,
+    'transform:scale(0.96)!important;',
+    '}',
+    `${DISMISS_BTN}{`,
+    'display:inline-flex!important;',
+    'align-items:center!important;',
+    'justify-content:center!important;',
+    'width:22px!important;',
+    'height:22px!important;',
+    'border-radius:50%!important;',
+    'border:none!important;',
+    'background:transparent!important;',
+    'color:var(--dsw-alias-label-tertiary,#94a3b8)!important;',
+    'cursor:pointer!important;',
+    'padding:0!important;',
+    'transition:background 150ms ease,color 150ms ease!important;',
+    '}',
+    `${DISMISS_BTN}:hover{`,
+    'background:rgba(0,0,0,0.06)!important;',
+    'color:var(--dsw-alias-label-primary,#1e293b)!important;',
+    '}',
+    `body[data-ds-dark-theme] ${DISMISS_BTN}:hover{`,
+    'background:rgba(255,255,255,0.1)!important;',
+    'color:var(--dsw-alias-label-primary,#f1f5f9)!important;',
+    '}',
+    '@keyframes dshChatTuneRewindPop{',
+    '0%{opacity:0;transform:translateY(8px) scale(0.96);}',
+    '100%{opacity:1;transform:translateY(0) scale(1);}',
+    '}',
+    `${REFS}{`,
+    'color:var(--dsw-alias-label-tertiary);',
+    'font-size:12px;',
+    'line-height:18px;',
+    'padding:0 16px;',
+    '}',
+    `${BUBBLE}:hover ${ACTIONS},${BUBBLE}:focus-within ${ACTIONS}{`,
+    'opacity:1;',
+    'pointer-events:auto;',
+    'transform:scale(1);',
+    '}',
+  ].join('')
+}
+
+function buildStickyCss(active) {
+  if (!active) return ''
+  return [
+    buildUserNodeCss(),
+    `${HEAD}{`,
+    'position:sticky;',
+    'top:0;',
+    'z-index:5;',
+    'background:var(--dsw-alias-bg-base,#fff);',
+    'padding-top:6px;',
+    'padding-bottom:0;',
+    '}',
+    `${HEAD}::after{`,
+    'content:"";',
+    'position:absolute;',
+    'left:0;',
+    'right:0;',
+    'top:100%;',
+    'height:16px;',
+    'background:linear-gradient(to bottom,color-mix(in srgb,var(--dsw-alias-bg-base,#fff) 80%,transparent) 0%,transparent 100%);',
+    'backdrop-filter:blur(6px);',
+    '-webkit-backdrop-filter:blur(6px);',
+    'mask-image:linear-gradient(to bottom,black 0%,transparent 100%);',
+    '-webkit-mask-image:linear-gradient(to bottom,black 0%,transparent 100%);',
+    'pointer-events:none;',
+    '}',
+    `${HEAD} ${BUBBLE}{`,
+    'max-height:min(40vh,220px);',
+    'overflow:auto;',
+    '}',
+    `${HEAD} ${BUBBLE}:hover ${ACTIONS},${HEAD} ${BUBBLE}:focus-within ${ACTIONS}{opacity:1!important;transform:scale(1)!important}`,
+  ].join('')
+}
+
+// Sticky prompt DOM controller: mark the active user/steering flow item.
+// In-bubble time/copy comes from the shadowed user node (chat-tune-user-node).
+
+function createStickyPromptController(doc) {
+  let active = false
+  let scrollport = null
+  let boundHead = null
+  let domObserver = null
+  let raf = 0
+  let onWinResize = null
+
+  function listUserRows() {
+    const flow = doc.querySelector(FLOW_SELECTOR)
+    const root = flow || doc
+    if (root == null || typeof root.querySelectorAll !== 'function') return []
+    const all = Array.from(root.querySelectorAll(USER_ROW_SELECTOR))
+    return all.filter(r => typeof r.hasAttribute !== 'function' || !r.hasAttribute('data-dsh-chat-tune-retracted'))
+  }
+
+  function clearHead() {
+    if (boundHead != null) {
+      boundHead.removeAttribute(STICKY_HEAD_ATTR)
+      boundHead = null
+    }
+    const stray = doc.querySelectorAll(`[${STICKY_HEAD_ATTR}]`)
+    for (let i = 0; i < stray.length; i++) stray[i].removeAttribute(STICKY_HEAD_ATTR)
+  }
+
+  function markHead(row) {
+    if (boundHead === row) {
+      if (row != null && row.getAttribute(STICKY_HEAD_ATTR) == null) {
+        row.setAttribute(STICKY_HEAD_ATTR, '')
+      }
+      return
+    }
+    clearHead()
+    if (row == null) return
+    row.setAttribute(STICKY_HEAD_ATTR, '')
+    boundHead = row
+  }
+
+  const LAST_USER_ATTR = 'data-dsh-chat-tune-last-user'
+
+  function updateLastUserRow(rows) {
+    const list = rows || listUserRows()
+    const last = list.length > 0 ? list[list.length - 1] : null
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i]
+      if (r === last) {
+        if (typeof r.hasAttribute === 'function' && !r.hasAttribute(LAST_USER_ATTR)) {
+          r.setAttribute(LAST_USER_ATTR, '')
+        }
+      } else {
+        if (typeof r.hasAttribute === 'function' && r.hasAttribute(LAST_USER_ATTR)) {
+          r.removeAttribute(LAST_USER_ATTR)
+        }
+      }
+    }
+  }
+
+  function update() {
+    raf = 0
+    applyRetractions()
+    const rows = listUserRows()
+    updateLastUserRow(rows)
+    if (!active || scrollport == null) {
+      clearHead()
+      return
+    }
+    const portTop = scrollport.getBoundingClientRect().top
+    markHead(pickActiveUserRow(rows, portTop))
+  }
+
+  function scheduleUpdate() {
+    if (!active) return
+    if (raf !== 0) return
+    raf = (typeof requestAnimationFrame === 'function'
+      ? requestAnimationFrame(update)
+      : (update(), 0))
+  }
+
+  function unbindScrollport() {
+    if (scrollport != null) {
+      scrollport.removeEventListener('scroll', scheduleUpdate)
+    }
+    scrollport = null
+  }
+
+  function bindScrollport(port) {
+    if (port === scrollport) {
+      scheduleUpdate()
+      return
+    }
+    unbindScrollport()
+    scrollport = port
+    if (port == null) {
+      clearHead()
+      return
+    }
+    port.addEventListener('scroll', scheduleUpdate, { passive: true })
+    scheduleUpdate()
+  }
+
+  function rebind() {
+    if (!active) return
+    bindScrollport(doc.querySelector(SCROLLPORT_SELECTOR))
+  }
+
+  function start() {
+    if (active) return
+    active = true
+    doc.body?.setAttribute(STICKY_BODY_ATTR, '')
+    onWinResize = () => scheduleUpdate()
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', onWinResize)
+    }
+    rebind()
+    if (typeof MutationObserver === 'undefined') return
+    const root = doc.querySelector('[data-slot="conversation"]') ?? doc.body
+    if (root == null) return
+    domObserver = new MutationObserver(() => {
+      applyRetractions()
+      const port = doc.querySelector(SCROLLPORT_SELECTOR)
+      if (port !== scrollport) rebind()
+      else scheduleUpdate()
+    })
+    domObserver.observe(root, { childList: true, subtree: true })
+  }
+
+  function stop() {
+    if (!active) return
+    active = false
+    if (raf !== 0 && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf)
+    raf = 0
+    domObserver?.disconnect()
+    domObserver = null
+    if (onWinResize != null && typeof window !== 'undefined') {
+      window.removeEventListener('resize', onWinResize)
+    }
+    onWinResize = null
+    unbindScrollport()
+    clearHead()
+    doc.body?.removeAttribute(STICKY_BODY_ATTR)
+  }
+
+  return { start, stop, rebind, update, scheduleUpdate }
+}
+
+// Shadow official user/steering chat nodes so time + copy live *inside* the
+// blue bubble. Official MessageItem puts MessageIconActions as a sibling
+// *below* the bubble; CSS cannot reliably relocate hashed IconActions.
+// Slot rule: keyed cell lowest priority wins — register at priority -1.
+
+const CONVERSATION_NS = 'conversation'
+const NODE_PRIORITY = -1
+
+function pad2(n) {
+  return String(n).padStart(2, '0')
+}
+
+/** Compact clock: same day → HH:mm; else YYYY-M-D HH:mm. */
+function formatUserClock(time, now = Date.now()) {
+  if (time == null || typeof time !== 'number' || !Number.isFinite(time)) return ''
+  const d = new Date(time)
+  const n = new Date(now)
+  const clock = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+  if (
+    d.getFullYear() === n.getFullYear()
+    && d.getMonth() === n.getMonth()
+    && d.getDate() === n.getDate()
+  ) {
+    return clock
+  }
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()} ${clock}`
+}
+
+function splitUserContent(content) {
+  const texts = []
+  const images = []
+  const rest = []
+  if (typeof content === 'string') {
+    return { text: content, images, rest }
+  }
+  if (!Array.isArray(content)) {
+    if (content && typeof content === 'object' && typeof content.text === 'string') {
+      return { text: content.text, images, rest }
+    }
+    return { text: '', images, rest }
+  }
+  for (let i = 0; i < content.length; i++) {
+    const block = content[i]
+    if (block == null) continue
+    if (typeof block === 'string') {
+      texts.push(block)
+      continue
+    }
+    if (typeof block !== 'object') {
+      rest.push(block)
+      continue
+    }
+    if (typeof block.text === 'string') {
+      texts.push(block.text)
+    } else if (block.type === 'image' && block.attachment !== undefined) {
+      images.push({ attachment: block.attachment })
+    } else {
+      rest.push(block)
+    }
+  }
+  return { text: texts.join(''), images, rest }
+}
+
+function copyIcon(React) {
+  return React.createElement('svg', {
+    width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true,
+  },
+  React.createElement('rect', {
+    x: 5, y: 5, width: 8, height: 8, rx: 1.5, stroke: 'currentColor', strokeWidth: 1.5,
+  }),
+  React.createElement('path', {
+    d: 'M3 10.5V3.5A1.5 1.5 0 0 1 4.5 2H10.5',
+    stroke: 'currentColor',
+    strokeWidth: 1.5,
+  }))
+}
+
+function checkIcon(React) {
+  return React.createElement('svg', {
+    width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true,
+  },
+  React.createElement('path', {
+    d: 'M3.5 8.5 6.5 11.5 12.5 4.5',
+    stroke: 'currentColor',
+    strokeWidth: 1.5,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+  }))
+}
+
+function chevronIcon(React, direction) {
+  return React.createElement('svg', {
+    width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true,
+    style: { marginLeft: 4, verticalAlign: '-1px' },
+  },
+  React.createElement('path', {
+    d: direction === 'up' ? 'M3 10l5-5 5 5' : 'M3 6l5 5 5-5',
+    stroke: 'currentColor',
+    strokeWidth: 2,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+  }))
+}
+
+function editIcon(React) {
+  return React.createElement('svg', {
+    width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true,
+  },
+  React.createElement('path', {
+    d: 'M9.94076 1.34942C10.7047 0.90231 11.6503 0.902415 12.4143 1.34942C12.7061 1.52015 12.9688 1.79118 13.3104 2.13284C13.6521 2.47448 13.9231 2.73721 14.0939 3.02894C14.5408 3.79294 14.5409 4.73856 14.0939 5.50251C13.9231 5.79415 13.652 6.05704 13.3104 6.39861L6.65932 13.0497C6.28068 13.4284 6.00695 13.7108 5.66543 13.9097C5.32391 14.1085 4.94315 14.2074 4.42705 14.3498L3.24394 14.6761C2.77527 14.8054 2.34538 14.9262 2.00131 14.9684C1.65196 15.0112 1.17964 15.0013 0.810764 14.6325C0.441921 14.2637 0.432107 13.7913 0.47486 13.442C0.517035 13.0979 0.6379 12.668 0.767181 12.1993L1.09352 11.0162C1.23588 10.5001 1.33481 10.1193 1.5336 9.77784C1.7325 9.43632 2.0149 9.1626 2.39355 8.78395L9.04466 2.13284C9.38625 1.79126 9.64911 1.52016 9.94076 1.34942ZM15.5427 14.8398H7.55223L8.96707 13.425H15.5427V14.8398ZM3.39382 9.78422C2.965 10.213 2.84244 10.3436 2.75709 10.49C2.67183 10.6366 2.61862 10.8079 2.45733 11.3925L2.13099 12.5756C2.00183 13.0439 1.92194 13.3419 1.88863 13.5536C2.10041 13.5204 2.39872 13.4416 2.86764 13.3123L4.05075 12.9859C4.63544 12.8246 4.80669 12.7715 4.95323 12.6862C5.09968 12.6008 5.23022 12.4783 5.65905 12.0494L10.721 6.98644L8.45577 4.72121L3.39382 9.78422ZM11.7 2.57079C11.3774 2.38198 10.9777 2.38198 10.6551 2.57079C10.5602 2.62647 10.4487 2.72931 10.0449 3.13311L9.45604 3.72094L11.7213 5.98617L12.3102 5.39833C12.7139 4.99457 12.8168 4.88307 12.8725 4.78818C13.0613 4.46561 13.0612 4.06585 12.8725 3.74326C12.8169 3.64827 12.7146 3.53752 12.3102 3.13311C11.9057 2.72863 11.795 2.6264 11.7 2.57079Z',
+    fill: 'currentColor',
+  }))
+}
+
+let currentCtx = null
+
+function populateComposer(text) {
+  if (typeof text !== 'string') return false
+  let populated = false
+
+  // 1. Native Cordis input facade via currentCtx
+  try {
+    if (currentCtx) {
+      const conversation = currentCtx.get('conversation')
+      const sessions = currentCtx.get('sessions')
+      const listSnapshot = sessions && sessions.list && typeof sessions.list.getSnapshot === 'function'
+        ? sessions.list.getSnapshot()
+        : null
+      const sessionId = listSnapshot
+        ? (listSnapshot.current || (Array.isArray(listSnapshot.ids) ? listSnapshot.ids[0] : null))
+        : null
+
+      if (conversation && conversation.input && sessionId) {
+        const shell = typeof conversation.input.shell === 'function'
+          ? conversation.input.shell(sessionId)
+          : (typeof conversation.input.keyboard === 'function' ? conversation.input.keyboard(sessionId) : null)
+
+        if (shell) {
+          if (typeof shell.setDraft === 'function') {
+            shell.setDraft(text)
+            if (typeof shell.track === 'function') {
+              shell.track(text, text.length)
+            }
+            populated = true
+          } else if (shell.actions && typeof shell.actions.setDraft === 'function') {
+            shell.actions.setDraft(text)
+            populated = true
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[dsh-chat-tune] native inputHub setDraft error:', err)
+  }
+
+  // 2. DOM manipulation & event dispatch
+  if (typeof document !== 'undefined') {
+    const textarea = document.querySelector('textarea[data-phase]') ||
+      document.querySelector('[data-input-mirror]')?.parentElement?.querySelector('textarea') ||
+      document.querySelector('textarea')
+
+    if (textarea) {
+      if (!populated) {
+        const prototype = typeof window !== 'undefined' && window.HTMLTextAreaElement
+          ? window.HTMLTextAreaElement.prototype
+          : Object.getPrototypeOf(textarea)
+        const descriptor = Object.getOwnPropertyDescriptor(prototype, 'value')
+        const nativeSet = descriptor ? descriptor.set : null
+
+        const previousValue = textarea.value
+
+        if (textarea._valueTracker) {
+          textarea._valueTracker.setValue(previousValue !== text ? previousValue : '')
+        }
+
+        if (nativeSet) {
+          nativeSet.call(textarea, text)
+        } else {
+          textarea.value = text
+        }
+
+        const reactPropsKey = Object.keys(textarea).find(function (k) { return k.startsWith('__reactProps$') })
+        if (reactPropsKey && textarea[reactPropsKey] && typeof textarea[reactPropsKey].onChange === 'function') {
+          try {
+            textarea[reactPropsKey].onChange({
+              target: textarea,
+              currentTarget: textarea,
+              bubbles: true,
+              preventDefault: function () {},
+              stopPropagation: function () {},
+            })
+          } catch {
+            /* ignore */
+          }
+        }
+
+        const inputEvt = typeof InputEvent === 'function'
+          ? new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: text })
+          : new Event('input', { bubbles: true, composed: true })
+        textarea.dispatchEvent(inputEvt)
+        textarea.dispatchEvent(new Event('change', { bubbles: true, composed: true }))
+        populated = true
+      }
+
+      try {
+        textarea.focus()
+        if (typeof textarea.setSelectionRange === 'function') {
+          textarea.setSelectionRange(text.length, text.length)
+        }
+      } catch {
+        /* ignore */
+      }
+
+      try {
+        const scrollEl = document.querySelector('[data-conversation-scroll]') ||
+          textarea.closest('[data-conversation-scroll]') ||
+          document.querySelector('.chat-scroll')
+        if (scrollEl && typeof scrollEl.scrollTo === 'function') {
+          scrollEl.scrollTo({
+            top: scrollEl.scrollHeight || 999999,
+            behavior: 'smooth',
+          })
+        }
+        if (typeof textarea.scrollIntoView === 'function') {
+          textarea.scrollIntoView({ behavior: 'smooth', block: 'end' })
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  return populated
+}
+
+const retractedTurnKeys = new Set()
+
+function applyRetractions() {
+  if (typeof document === 'undefined') return
+  if (retractedTurnKeys.size === 0) return
+
+  for (const key of retractedTurnKeys) {
+    const start = document.querySelector(`[data-chat-flow-key="${key}"],[data-chat-anchor-key="${key}"]`)
+    if (!start) continue
+
+    let curr = start
+    while (curr) {
+      if (curr !== start) {
+        const kind = curr.getAttribute('data-chat-flow-kind')
+        if (kind === 'user' || kind === 'steering') {
+          const currKey = curr.getAttribute('data-chat-flow-key') || curr.getAttribute('data-chat-anchor-key')
+          if (currKey && !retractedTurnKeys.has(currKey)) {
+            break
+          }
+        }
+      }
+      if (!curr.hasAttribute('data-dsh-chat-tune-retracted')) {
+        curr.setAttribute('data-dsh-chat-tune-retracted', '')
+      }
+      curr = curr.nextElementSibling
+    }
+  }
+}
+
+function restoreRetractedTurns() {
+  if (typeof document === 'undefined') return
+  retractedTurnKeys.clear()
+  const allRetracted = document.querySelectorAll('[data-dsh-chat-tune-retracted]')
+  for (let i = 0; i < allRetracted.length; i++) {
+    allRetracted[i].removeAttribute('data-dsh-chat-tune-retracted')
+  }
+  const bar = document.querySelector('[data-dsh-chat-tune-rewind-bar]')
+  if (bar && bar.parentElement) {
+    bar.parentElement.removeChild(bar)
+  }
+  const scrollEl = document.querySelector('[data-conversation-scroll]')
+  if (scrollEl && typeof scrollEl.scrollTo === 'function') {
+    scrollEl.scrollTo({ top: scrollEl.scrollHeight || 999999, behavior: 'smooth' })
+  }
+}
+
+function retractTurn(flowKey, flowItem, t) {
+  if (flowKey) {
+    retractedTurnKeys.add(flowKey)
+  }
+  if (flowItem) {
+    let curr = flowItem
+    while (curr) {
+      if (curr !== flowItem) {
+        const kind = curr.getAttribute('data-chat-flow-kind')
+        if (kind === 'user' || kind === 'steering') {
+          const currKey = curr.getAttribute('data-chat-flow-key') || curr.getAttribute('data-chat-anchor-key')
+          if (currKey && !retractedTurnKeys.has(currKey)) {
+            break
+          }
+        }
+      }
+      curr.setAttribute('data-dsh-chat-tune-retracted', '')
+      curr = curr.nextElementSibling
+    }
+  }
+  applyRetractions()
+  showRewindBar(t)
+}
+
+function showRewindBar(t) {
+  if (typeof document === 'undefined') return
+  let bar = document.querySelector('[data-dsh-chat-tune-rewind-bar]')
+  if (bar) return
+
+  const seat = document.querySelector('[data-composer-seat]') || document.querySelector('[data-phase]')?.parentElement
+  if (!seat) return
+
+  bar = document.createElement('div')
+  bar.setAttribute('data-dsh-chat-tune-rewind-bar', '')
+
+  const left = document.createElement('div')
+  left.setAttribute('data-dsh-chat-tune-rewind-left', '')
+
+  const iconWrap = document.createElement('span')
+  iconWrap.setAttribute('data-dsh-chat-tune-rewind-icon', '')
+  iconWrap.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5h7a3.5 3.5 0 1 1 0 7H2"/><path d="m6 3.5-3 3 3 3"/></svg>'
+  left.appendChild(iconWrap)
+
+  const textSpan = document.createElement('span')
+  textSpan.setAttribute('data-dsh-chat-tune-rewind-text', '')
+  const noticeText = '已撤回上一轮提问，正在重新编辑'
+  textSpan.textContent = noticeText
+  left.appendChild(textSpan)
+
+  bar.appendChild(left)
+
+  const actions = document.createElement('div')
+  actions.setAttribute('data-dsh-chat-tune-rewind-actions', '')
+
+  const restoreBtn = document.createElement('button')
+  restoreBtn.type = 'button'
+  restoreBtn.setAttribute('data-dsh-chat-tune-restore-btn', '')
+  const restoreText = '恢复原回答'
+  restoreBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 6.5h-7a3.5 3.5 0 1 0 0 7H14"/><path d="m10 3.5 3 3-3 3"/></svg><span>' + restoreText + '</span>'
+  restoreBtn.onclick = function (e) {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault()
+    restoreRetractedTurns()
+  }
+  actions.appendChild(restoreBtn)
+
+  const dismissBtn = document.createElement('button')
+  dismissBtn.type = 'button'
+  dismissBtn.setAttribute('data-dsh-chat-tune-dismiss-btn', '')
+  const dismissTitle = '关闭提示'
+  dismissBtn.setAttribute('aria-label', dismissTitle)
+  dismissBtn.title = dismissTitle
+  dismissBtn.innerHTML = '<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4l8 8m0-8l-8 8"/></svg>'
+  dismissBtn.onclick = function (e) {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault()
+    if (bar && bar.parentElement) {
+      bar.parentElement.removeChild(bar)
+    }
+  }
+  actions.appendChild(dismissBtn)
+
+  bar.appendChild(actions)
+
+  const phase = typeof seat.querySelector === 'function' ? seat.querySelector('[data-phase]') : null
+  if (phase && phase.parentElement === seat && typeof seat.insertBefore === 'function') {
+    seat.insertBefore(bar, phase)
+  } else if (typeof seat.prepend === 'function') {
+    seat.prepend(bar)
+  } else if (typeof seat.appendChild === 'function') {
+    seat.appendChild(bar)
+  }
+}
+
+if (typeof document !== 'undefined' && typeof window !== 'undefined' && !window.__dsh_chat_tune_rewind_init) {
+  window.__dsh_chat_tune_rewind_init = true
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      const bar = document.querySelector('[data-dsh-chat-tune-rewind-bar]')
+      if (bar && bar.parentElement) {
+        bar.parentElement.removeChild(bar)
+      }
+    }
+  }, true)
+
+  document.addEventListener('click', function (e) {
+    const target = e.target
+    if (target && target.closest && (target.closest('[data-phase] button') || target.closest('[data-composer-seat] button'))) {
+      if (!target.closest('[data-dsh-chat-tune-restore-btn]')) {
+        const bar = document.querySelector('[data-dsh-chat-tune-rewind-bar]')
+        if (bar && bar.parentElement) {
+          bar.parentElement.removeChild(bar)
+        }
+      }
+    }
+  }, true)
+}
+
+async function writeText(text) {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    /* fall through */
+  }
+  return false
+}
+
+function createUserMessageView(React) {
+  return function ChatTuneUserMessageView(props) {
+    const node = props.node
+    const data = node && node.data != null ? node.data : {}
+    const content = data.content
+    const { text, images, rest } = splitUserContent(content)
+    const t = typeof props.t === 'function' ? props.t : (key) => key
+    const renderMessageImages = typeof props.renderMessageImages === 'function'
+      ? props.renderMessageImages
+      : null
+    const [copied, setCopied] = React.useState(false)
+    const [collapsible, setCollapsible] = React.useState(false)
+    const [expanded, setExpanded] = React.useState(false)
+    const [edited, setEdited] = React.useState(false)
+    const bodyRef = React.useRef(null)
+    const pendingRef = React.useRef(false)
+    const timerRef = React.useRef(null)
+    const editTimerRef = React.useRef(null)
+
+    React.useEffect(function () {
+      return function () {
+        pendingRef.current = false
+        if (timerRef.current != null) clearTimeout(timerRef.current)
+        if (editTimerRef.current != null) clearTimeout(editTimerRef.current)
+      }
+    }, [])
+
+    React.useEffect(function () {
+      const el = bodyRef.current
+      if (el == null) return
+      function checkHeight() {
+        const should = el.scrollHeight > 220
+        setCollapsible(function (prev) {
+          return prev !== should ? should : prev
+        })
+      }
+      checkHeight()
+      if (typeof ResizeObserver === 'function') {
+        const ro = new ResizeObserver(checkHeight)
+        ro.observe(el)
+        return function () {
+          ro.disconnect()
+        }
+      }
+    }, [text, rest])
+
+    function onCopy(e) {
+      if (e && typeof e.stopPropagation === 'function') e.stopPropagation()
+      if (copied || pendingRef.current) return
+      pendingRef.current = true
+      const payload = text || (bodyRef.current && bodyRef.current.innerText ? bodyRef.current.innerText.trim() : '')
+      void writeText(payload).then(function (ok) {
+        pendingRef.current = false
+        if (!ok) return
+        setCopied(true)
+        timerRef.current = setTimeout(function () {
+          timerRef.current = null
+          setCopied(false)
+        }, 1000)
+      })
+    }
+
+    function onEdit(e) {
+      if (e && typeof e.stopPropagation === 'function') e.stopPropagation()
+      if (e && typeof e.preventDefault === 'function') e.preventDefault()
+      const payload = text || (bodyRef.current && bodyRef.current.innerText ? bodyRef.current.innerText.trim() : '')
+      populateComposer(payload)
+
+      const target = (e && e.currentTarget) || (e && e.target)
+      const flowItem = (target && target.closest ? target.closest('[data-chat-flow-kind="user"],[data-chat-flow-kind="steering"],[data-chat-anchor-key]') : null)
+        || (bodyRef.current ? (bodyRef.current.closest('[data-chat-flow-kind="user"],[data-chat-flow-kind="steering"]') || bodyRef.current.closest('[data-chat-anchor-key]')) : null)
+      const flowKey = flowItem ? (flowItem.getAttribute('data-chat-flow-key') || flowItem.getAttribute('data-chat-anchor-key')) : (node ? (node.key || String(node.data?.seq)) : null)
+
+      retractTurn(flowKey, flowItem, t)
+
+      setEdited(true)
+      if (editTimerRef.current != null) clearTimeout(editTimerRef.current)
+      editTimerRef.current = setTimeout(function () {
+        editTimerRef.current = null
+        setEdited(false)
+      }, 1200)
+    }
+
+    const copyLabel = copied ? '已复制' : '复制'
+    const editLabel = edited ? '已填入输入框' : '重新编辑'
+    const clock = formatUserClock(data.time)
+    const showBubble = text !== '' || rest.length > 0
+
+    const actionKids = []
+    if (clock) {
+      actionKids.push(React.createElement('span', {
+        key: 'clock',
+        'data-dsh-chat-tune-user-time': '',
+      }, clock))
+    }
+    if (text !== '' || (bodyRef.current && bodyRef.current.innerText)) {
+      actionKids.push(React.createElement('button', {
+        key: 'edit',
+        type: 'button',
+        'data-dsh-chat-tune-user-edit': '',
+        'data-edited': edited ? '' : undefined,
+        'aria-label': editLabel,
+        title: editLabel,
+        onClick: onEdit,
+      }, edited ? checkIcon(React) : editIcon(React)))
+    }
+    actionKids.push(React.createElement('button', {
+      key: 'copy',
+      type: 'button',
+      'data-dsh-chat-tune-user-copy': '',
+      'aria-label': copyLabel,
+      title: copyLabel,
+      onClick: onCopy,
+    }, copied ? checkIcon(React) : copyIcon(React)))
+
+    const actions = React.createElement('div', {
+      'data-dsh-chat-tune-user-actions': '',
+    }, actionKids)
+
+    const isCollapsed = collapsible && !expanded
+    const bodyKids = [
+      React.createElement('div', { key: 'text', 'data-dsh-chat-tune-user-text': '' }, text),
+    ]
+    for (let i = 0; i < rest.length; i++) {
+      bodyKids.push(React.createElement('pre', {
+        key: 'rest-' + i,
+        'data-dsh-chat-tune-user-extra': '',
+      }, typeof rest[i] === 'string' ? rest[i] : JSON.stringify(rest[i], null, 2)))
+    }
+
+    const bodyProps = {
+      key: 'body',
+      ref: bodyRef,
+      'data-dsh-chat-tune-user-body': '',
+    }
+    if (isCollapsed) {
+      bodyProps['data-collapsed'] = ''
+      bodyProps.style = { cursor: 'pointer' }
+      bodyProps.title = '展开全部'
+      bodyProps.onClick = function () {
+        const sel = typeof window !== 'undefined' && window.getSelection ? window.getSelection() : null
+        if (sel && sel.toString().length > 0) return
+        setExpanded(true)
+      }
+    }
+    const bodyEl = React.createElement('div', bodyProps, bodyKids)
+
+    const bubbleKids = [bodyEl]
+    if (collapsible) {
+      const toggleLabel = expanded ? '收起' : '展开全部'
+      bubbleKids.push(React.createElement('div', {
+        key: 'toggle-row',
+        'data-dsh-chat-tune-user-toggle-row': '',
+      },
+      React.createElement('button', {
+        type: 'button',
+        'data-dsh-chat-tune-user-toggle': '',
+        onClick: function (e) {
+          e.stopPropagation()
+          setExpanded(function (prev) { return !prev })
+        },
+      },
+      React.createElement('span', null, toggleLabel),
+      chevronIcon(React, expanded ? 'up' : 'down'))))
+    }
+    bubbleKids.push(React.createElement(React.Fragment, { key: 'act' }, actions))
+
+    const stackKids = []
+    if (renderMessageImages != null && images.length > 0) {
+      stackKids.push(React.createElement(React.Fragment, { key: 'imgs' },
+        renderMessageImages({ images, align: 'end' })))
+    }
+    if (showBubble) {
+      stackKids.push(React.createElement('div', {
+        key: 'bubble',
+        'data-dsh-chat-tune-user-bubble': '',
+      }, bubbleKids))
+    }
+    if (Array.isArray(data.referenceLabels) && data.referenceLabels.length > 0) {
+      stackKids.push(React.createElement('div', {
+        key: 'refs',
+        'data-dsh-chat-tune-user-refs': '',
+      }, data.referenceLabels.join(' · ')))
+    }
+
+    return React.createElement('div', {
+      'data-dsh-chat-tune-user-row': '',
+      'data-time-hover-root': '',
+    },
+    React.createElement('div', { 'data-dsh-chat-tune-user-stack': '' }, stackKids))
+  }
+}
+
+/**
+ * Shadow official user + steering renderers. Returns a disposer.
+ * @param {object} ctx - Cordis client context
+ * @param {object} React - react module
+ */
+function registerUserNodeOverride(ctx, React) {
+  currentCtx = ctx
+  const slots = ctx.get('slots')
+  if (slots == null || React == null) return function () {}
+  const View = createUserMessageView(React)
+  const opts = { name: 'conversation.chat.node', priority: NODE_PRIORITY, locale: CONVERSATION_NS }
+  const stopUser = slots.inject('conversation.chat.node', function () {
+    return slots.register(Object.assign({}, opts, { key: 'user' }), View)
+  })
+  const stopSteer = slots.inject('conversation.chat.node', function () {
+    return slots.register(Object.assign({}, opts, { key: 'steering' }), View)
+  })
+  return function () {
+    currentCtx = null
+    if (typeof stopUser === 'function') stopUser()
+    if (typeof stopSteer === 'function') stopSteer()
+  }
+}
+
+/**
+ * CustomSelect for dsh-chat-tune settings.
+ * Pure DOM floating popover dropdown replacing native OS <select> popups.
+ */
+
+function normalizeOption(opt) {
+  if (opt == null) return null
+  if (typeof opt === 'string' || typeof opt === 'number' || typeof opt === 'boolean') {
+    return { value: opt, label: String(opt), disabled: false }
+  }
+  if (typeof opt === 'object') {
+    const val = opt.value !== undefined ? opt.value : opt.key
+    return {
+      value: val,
+      label: opt.label != null ? String(opt.label) : String(val ?? ''),
+      disabled: !!opt.disabled,
+    }
+  }
+  return null
+}
+
+function normalizeOptions(options) {
+  const result = []
+  if (Array.isArray(options)) {
+    for (const opt of options) {
+      const norm = normalizeOption(opt)
+      if (norm) result.push(norm)
+    }
+  }
+  return result
+}
+
+function findNextEnabledIndex(options, startIdx, step) {
+  if (!options || !options.length) return -1
+  const len = options.length
+  let cur = startIdx >= 0 ? startIdx : step > 0 ? -1 : len
+  for (let i = 0; i < len; i++) {
+    cur = (cur + step + len) % len
+    if (!options[cur].disabled) return cur
+  }
+  return -1
+}
+
+function renderChatTuneSelect(el, props) {
+  const {
+    id,
+    value,
+    options: rawOptions,
+    onChange,
+    disabled = false,
+    placeholder = '',
+    className = '',
+    internalOpen = false,
+    onToggle,
+    highlightIndex = -1,
+    onHighlightIndexChange,
+    containerRef,
+  } = props
+
+  const options = normalizeOptions(rawOptions)
+  const selectedOpt = options.find((opt) => String(opt.value) === String(value))
+  const selectedIndex = options.findIndex((opt) => String(opt.value) === String(value))
+  const effectiveHighlight =
+    highlightIndex >= 0 ? highlightIndex : internalOpen ? (selectedIndex >= 0 ? selectedIndex : 0) : -1
+
+  const displayLabel = selectedOpt
+    ? selectedOpt.label
+    : value !== undefined && value !== ''
+      ? String(value)
+      : placeholder
+
+  const selectId = id || 'ct-select'
+  const listboxId = `${selectId}-listbox`
+  const activeDescendant =
+    internalOpen && effectiveHighlight >= 0 && options[effectiveHighlight]
+      ? `${listboxId}-opt-${effectiveHighlight}`
+      : undefined
+
+  const triggerNode = el(
+    'button',
+    {
+      type: 'button',
+      id: id ? `${id}-btn` : undefined,
+      role: 'combobox',
+      className: `dsh-chat-tune-select-trigger${internalOpen ? ' is-open' : ''}${disabled ? ' is-disabled' : ''}`,
+      disabled: !!disabled,
+      'aria-haspopup': 'listbox',
+      'aria-expanded': internalOpen ? 'true' : 'false',
+      'aria-controls': internalOpen ? listboxId : undefined,
+      'aria-activedescendant': activeDescendant,
+      onClick(e) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (disabled) return
+        if (typeof onToggle === 'function') onToggle(!internalOpen)
+      },
+      onKeyDown(e) {
+        if (disabled) return
+        if (!internalOpen) {
+          if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault()
+            if (typeof onToggle === 'function') onToggle(true)
+          }
+          return
+        }
+
+        if (e.key === 'ArrowDown') {
+          e.preventDefault()
+          const next = findNextEnabledIndex(options, effectiveHighlight, 1)
+          if (next >= 0 && typeof onHighlightIndexChange === 'function') onHighlightIndexChange(next)
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault()
+          const prev = findNextEnabledIndex(options, effectiveHighlight, -1)
+          if (prev >= 0 && typeof onHighlightIndexChange === 'function') onHighlightIndexChange(prev)
+        } else if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          const chosen = effectiveHighlight >= 0 ? options[effectiveHighlight] : selectedOpt
+          if (chosen && !chosen.disabled) {
+            if (typeof onChange === 'function') onChange(chosen.value)
+            if (typeof onToggle === 'function') onToggle(false)
+          }
+        } else if (e.key === 'Escape' || e.key === 'Tab') {
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+          }
+          if (typeof onToggle === 'function') onToggle(false)
+        }
+      },
+    },
+    el('span', { className: 'dsh-chat-tune-select-label' }, displayLabel),
+    el(
+      'svg',
+      {
+        className: 'dsh-chat-tune-select-chevron',
+        viewBox: '0 0 12 12',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.8,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+      },
+      el('polyline', { points: '2.5 4.5 6 8 9.5 4.5' }),
+    ),
+  )
+
+  const dropdownNode = internalOpen
+    ? el(
+        'div',
+        {
+          id: listboxId,
+          className: 'dsh-chat-tune-select-dropdown',
+          role: 'listbox',
+          tabIndex: -1,
+          'aria-activedescendant': activeDescendant,
+          onClick(e) {
+            e.stopPropagation()
+          },
+        },
+        options.map((opt, idx) => {
+          const isSelected = selectedOpt ? opt.value === selectedOpt.value : String(opt.value) === String(value)
+          const isHighlighted = effectiveHighlight === idx
+          const optClasses = [
+            'dsh-chat-tune-select-option',
+            isSelected ? 'is-selected' : '',
+            isHighlighted ? 'is-highlighted' : '',
+            opt.disabled ? 'is-disabled' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')
+
+          return el(
+            'div',
+            {
+              id: `${listboxId}-opt-${idx}`,
+              key: `${opt.value}-${idx}`,
+              className: optClasses,
+              role: 'option',
+              'aria-selected': isSelected ? 'true' : 'false',
+              'aria-disabled': opt.disabled ? 'true' : undefined,
+              onMouseEnter() {
+                if (!opt.disabled && typeof onHighlightIndexChange === 'function') {
+                  onHighlightIndexChange(idx)
+                }
+              },
+              onClick(e) {
+                e.preventDefault()
+                e.stopPropagation()
+                if (opt.disabled) return
+                if (typeof onChange === 'function') onChange(opt.value)
+                if (typeof onToggle === 'function') onToggle(false)
+              },
+            },
+            el('span', { className: 'dsh-chat-tune-select-option-text' }, opt.label),
+            isSelected
+              ? el(
+                  'svg',
+                  {
+                    className: 'dsh-chat-tune-select-check',
+                    viewBox: '0 0 24 24',
+                    fill: 'none',
+                    stroke: 'currentColor',
+                    strokeWidth: 2.4,
+                    strokeLinecap: 'round',
+                    strokeLinejoin: 'round',
+                  },
+                  el('polyline', { points: '20 6 9 17 4 12' }),
+                )
+              : null,
+          )
+        }),
+      )
+    : null
+
+  // Invisible native select kept for form / accessibility compatibility
+  const nativeSelectNode = el(
+    'select',
+    {
+      id,
+      tabIndex: -1,
+      'aria-hidden': 'true',
+      value: value !== undefined && value !== null ? String(value) : '',
+      disabled: !!disabled,
+      style: {
+        position: 'absolute',
+        width: '1px',
+        height: '1px',
+        padding: 0,
+        margin: -1,
+        overflow: 'hidden',
+        clip: 'rect(0, 0, 0, 0)',
+        whiteSpace: 'nowrap',
+        border: 0,
+        opacity: 0,
+        pointerEvents: 'none',
+      },
+      onChange(e) {
+        if (typeof onChange === 'function') onChange(e.target.value)
+      },
+    },
+    options.map((opt, idx) =>
+      el('option', { key: `${opt.value}-${idx}`, value: String(opt.value), disabled: !!opt.disabled }, opt.label),
+    ),
+  )
+
+  const childrenNodes = [triggerNode, dropdownNode, nativeSelectNode].filter(Boolean)
+
+  return el(
+    'div',
+    {
+      className: `dsh-chat-tune-select-wrap ${className}`.trim(),
+      ref: containerRef,
+    },
+    ...childrenNodes,
+  )
+}
+
+const componentCache = new WeakMap()
+
+function getPrimitives() {
+  try {
+    if (typeof require === 'function') {
+      return require('@deepseek-ai/dsh-client-ui-primitives')
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+function createChatTuneSelect(React, customPrimitives) {
+  const primitives = customPrimitives !== undefined ? customPrimitives : getPrimitives()
+  const OfficialMenu = primitives && typeof primitives.Menu === 'function' ? primitives.Menu : null
+  const ChevronIcon = primitives && primitives.IconChevronDownOutline14 ? primitives.IconChevronDownOutline14 : null
+
+  if (OfficialMenu && React && typeof React.useState === 'function') {
+    return function OfficialChatTuneSelect(props) {
+      const [open, setOpen] = React.useState(false)
+      const options = normalizeOptions(props.options)
+      const selected = options.find((opt) => String(opt.value) === String(props.value))
+      const label = selected
+        ? selected.label
+        : props.value !== undefined && props.value !== ''
+          ? String(props.value)
+          : (props.placeholder || '')
+
+      const chevron = ChevronIcon
+        ? React.createElement(ChevronIcon, { className: 'dsh-chat-tune-select-chevron' })
+        : React.createElement(
+            'svg',
+            {
+              className: 'dsh-chat-tune-select-chevron',
+              viewBox: '0 0 12 12',
+              fill: 'none',
+              stroke: 'currentColor',
+              strokeWidth: 1.8,
+              strokeLinecap: 'round',
+              strokeLinejoin: 'round',
+            },
+            React.createElement('polyline', { points: '2.5 4.5 6 8 9.5 4.5' }),
+          )
+
+      const anchor = React.createElement(
+        'button',
+        {
+          id: props.id ? `${props.id}-btn` : undefined,
+          type: 'button',
+          className: `dsh-chat-tune-select-trigger${open ? ' is-open' : ''}${props.disabled ? ' is-disabled' : ''}`,
+          disabled: !!props.disabled,
+          'aria-haspopup': 'menu',
+          'aria-expanded': open,
+          onClick: (e) => {
+            e.preventDefault()
+            if (!props.disabled) setOpen((v) => !v)
+          },
+        },
+        React.createElement('span', { className: 'dsh-chat-tune-select-label' }, label),
+        chevron,
+      )
+
+      return React.createElement(
+        'div',
+        { className: `dsh-chat-tune-select-wrap ${props.className || ''}`.trim() },
+        React.createElement(OfficialMenu, {
+          open,
+          onClose: () => setOpen(false),
+          items: options.map((opt) => ({
+            id: String(opt.value),
+            label: opt.label,
+            disabled: !!opt.disabled,
+          })),
+          selectedId: props.value !== undefined && props.value !== null ? String(props.value) : undefined,
+          onSelect: (id) => {
+            setOpen(false)
+            const matched = options.find((o) => String(o.value) === String(id))
+            if (typeof props.onChange === 'function') {
+              props.onChange(matched ? matched.value : id)
+            }
+          },
+          align: 'end',
+          portal: true,
+          anchor,
+        }),
+      )
+    }
+  }
+
+  if (!React || typeof React.useState !== 'function' || typeof React.useRef !== 'function') {
+    return function MockChatTuneSelect(props) {
+      const el =
+        React && typeof React.createElement === 'function'
+          ? React.createElement
+          : (type, p, ...children) => ({ type, props: p, children: children.flat() })
+      return renderChatTuneSelect(el, props)
+    }
+  }
+
+  const el = React.createElement
+
+  return function ChatTuneSelect(props) {
+    const [internalOpen, setInternalOpen] = React.useState(false)
+    const [highlightIndex, setHighlightIndex] = React.useState(-1)
+    const containerRef = React.useRef(null)
+
+    const isOpen = typeof props.open === 'boolean' ? props.open : internalOpen
+
+    React.useLayoutEffect(() => {
+      if (!isOpen || !containerRef.current) return undefined
+      const trigger = containerRef.current.querySelector('.dsh-chat-tune-select-trigger')
+      const menu = containerRef.current.querySelector('.dsh-chat-tune-select-dropdown')
+      if (!trigger || !menu) return undefined
+
+      const place = () => {
+        const r = trigger.getBoundingClientRect()
+        const maxH = 260
+        const spaceBelow = window.innerHeight - r.bottom
+        const h = Math.min(menu.scrollHeight || maxH, maxH)
+        const top = spaceBelow < h + 8 && r.top > h ? r.top - h - 4 : r.bottom + 4
+
+        menu.style.position = 'fixed'
+        menu.style.top = `${Math.max(8, top)}px`
+        menu.style.right = `${Math.max(8, window.innerWidth - r.right)}px`
+        menu.style.left = 'auto'
+        menu.style.minWidth = `${Math.max(r.width, 130)}px`
+        menu.style.zIndex = '5000'
+      }
+
+      place()
+      window.addEventListener('resize', place)
+      window.addEventListener('scroll', place, true)
+      return () => {
+        window.removeEventListener('resize', place)
+        window.removeEventListener('scroll', place, true)
+      }
+    }, [isOpen])
+
+    React.useEffect(() => {
+      if (!isOpen) return undefined
+
+      function onPointerDown(e) {
+        if (containerRef.current && !containerRef.current.contains(e.target)) {
+          setInternalOpen(false)
+          if (typeof props.onToggle === 'function') props.onToggle(false)
+        }
+      }
+
+      function onKeyDown(e) {
+        if (e.key === 'Escape') {
+          e.stopPropagation()
+          setInternalOpen(false)
+          if (typeof props.onToggle === 'function') props.onToggle(false)
+        }
+      }
+
+      document.addEventListener('pointerdown', onPointerDown, true)
+      document.addEventListener('keydown', onKeyDown, true)
+      return () => {
+        document.removeEventListener('pointerdown', onPointerDown, true)
+        document.removeEventListener('keydown', onKeyDown, true)
+      }
+    }, [isOpen, props.onToggle])
+
+    const handleToggle = (nextOpen) => {
+      if (!nextOpen) setHighlightIndex(-1)
+      if (typeof props.onToggle === 'function') {
+        props.onToggle(nextOpen)
+      } else {
+        setInternalOpen(nextOpen)
+      }
+    }
+
+    return renderChatTuneSelect(el, {
+      ...props,
+      internalOpen: isOpen,
+      containerRef,
+      highlightIndex,
+      onHighlightIndexChange: setHighlightIndex,
+      onToggle: handleToggle,
+    })
+  }
+}
+
+function getChatTuneSelect(React, customPrimitives) {
+  if (!React) return createChatTuneSelect(null, customPrimitives)
+  let comp = componentCache.get(React)
+  if (!comp) {
+    comp = createChatTuneSelect(React, customPrimitives)
+    componentCache.set(React, comp)
+  }
+  return comp
+}
+
 // Pure CSS generation for the chat-tune overlay. No DOM — host/tests share.
 // Overrides official token seams inside the conversation-area scope:
 //   --dsw-font-markdown-base / -h1..h4  (complete `font` shorthand)
@@ -435,6 +2052,7 @@ function buildChatCss(prefs) {
     `body[data-dsh-chat-tune] [data-conversation-scroll] :is(h1,h2,h3){margin-block-start:${gap * 2}px;margin-block-end:${gap}px}`,
     `body[data-dsh-chat-tune] [data-conversation-scroll] :is(h4,h5,h6){margin-block:${gap}px}`,
     `body[data-dsh-chat-tune] [data-conversation-scroll] li::marker{line-height:${lines.base}px}`,
+    `body[data-dsh-chat-tune] :is([data-composer-seat],[data-composer-card],[data-composer-input],[data-input-scroll]) :is(p,ul,ol,blockquote,h1,h2,h3,h4,h5,h6){margin:0!important;margin-block:0!important}`,
   ]
   if (prefs.composerFollow) {
     parts.push(
@@ -455,6 +2073,19 @@ const SETTINGS_CSS = [
   '.dsh-chat-tune-select{appearance:none;-webkit-appearance:none;position:absolute;inset:0;width:100%;height:100%;box-sizing:border-box;min-width:0;padding:0 32px 0 14px;border:none;border-radius:18px;background-color:var(--dsw-alias-bg-module-platform);font:inherit;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);cursor:pointer;background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 12 12\'%3E%3Cpath fill=\'%238b93a0\' d=\'M2.2 4.2 6 8l3.8-3.8\'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}',
   '.dsh-chat-tune-select:hover{background-color:var(--dsw-alias-interactive-bg-hover)}',
   '.dsh-chat-tune-select:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#3b82f6);outline-offset:2px}',
+  '.dsh-chat-tune-select-trigger{appearance:none;-webkit-appearance:none;box-sizing:border-box;height:36px;padding:0 14px;border:none;border-radius:18px;background-color:var(--dsw-alias-bg-module-platform);font:inherit;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);cursor:pointer;display:inline-flex;align-items:center;justify-content:space-between;gap:12px;outline:none;user-select:none;transition:background-color .15s ease}',
+  '.dsh-chat-tune-select-trigger:hover:not(:disabled){background-color:var(--dsw-alias-interactive-bg-hover)}',
+  '.dsh-chat-tune-select-trigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#3b82f6);outline-offset:2px}',
+  '.dsh-chat-tune-select-trigger.is-disabled{opacity:.45;cursor:not-allowed}',
+  '.dsh-chat-tune-select-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}',
+  '.dsh-chat-tune-select-chevron{width:12px;height:12px;flex:none;color:var(--dsw-alias-label-tertiary,#8b93a0)}',
+  '.dsh-chat-tune-select-dropdown{display:flex;flex-direction:column;gap:2px;position:fixed;max-height:260px;overflow-y:auto;z-index:5000;padding:6px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.18));border-radius:14px;background:var(--dsw-alias-bg-layer-1,#ffffff);color:var(--dsw-alias-label-primary);box-shadow:0 12px 36px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.06);box-sizing:border-box;scrollbar-width:thin}',
+  '.dsh-chat-tune-select-option{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;box-sizing:border-box;height:36px;padding:0 12px;border-radius:8px;border:none;background:transparent;color:var(--dsw-alias-label-primary,inherit);font:inherit;font-size:14px;cursor:pointer;text-align:left;transition:background-color .12s ease;user-select:none}',
+  ':is(.dsh-chat-tune-select-option:hover:not(.is-disabled),.dsh-chat-tune-select-option.is-highlighted:not(.is-disabled)){background:var(--dsw-alias-bg-module-platform,rgba(128,128,128,.08))}',
+  '.dsh-chat-tune-select-option.is-selected{background:transparent;font-weight:400}',
+  '.dsh-chat-tune-select-option.is-disabled{opacity:.4;cursor:not-allowed}',
+  '.dsh-chat-tune-select-option-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.dsh-chat-tune-select-check{width:16px;height:16px;flex:none;color:var(--dsw-alias-label-primary,currentColor);stroke-width:2.2}',
   '.dsh-chat-tune-number{box-sizing:border-box;width:84px;height:36px;padding:0 10px;border:none;border-radius:18px;background:var(--dsw-alias-bg-module-platform);font:inherit;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary)}',
   '.dsh-chat-tune-number:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#3b82f6);outline-offset:2px}',
   '.dsh-chat-tune-switch{appearance:none;width:36px;height:20px;flex:none;margin:0;border:0;border-radius:999px;background:var(--dsw-alias-border-l2);cursor:pointer;position:relative}',
@@ -468,6 +2099,7 @@ const SETTINGS_CSS = [
 // Settings group registered as settings.general.item, order 11 — directly under 外观.
 
 function createSettingsCard(React, store) {
+  const ChatTuneSelect = getChatTuneSelect(React)
   function NumberField(props) {
     const [draft, setDraft] = React.useState(null)
     React.useEffect(function () { setDraft(null) }, [props.value])
@@ -520,19 +2152,12 @@ function createSettingsCard(React, store) {
     }
 
     function select(id, options, value, onChange, numeric) {
-      const current = options.find((option) => String(option.value) === String(value))
-      const label = current ? current.label : String(value)
-      return React.createElement('div', { className: 'dsh-chat-tune-select-wrap' },
-        React.createElement('span', { className: 'dsh-chat-tune-select-sizer', 'aria-hidden': 'true' }, label),
-        React.createElement('select', {
-          id,
-          className: 'dsh-chat-tune-select',
-          value: String(value),
-          'aria-label': label,
-          onChange(e) { onChange(coerceSelectValue(e.target.value, numeric)) },
-        }, options.map((option) =>
-          React.createElement('option', { key: String(option.value), value: String(option.value) }, option.label))),
-      )
+      return React.createElement(ChatTuneSelect, {
+        id,
+        options,
+        value,
+        onChange(next) { onChange(coerceSelectValue(next, numeric)) },
+      })
     }
 
     function switchEl(id, checked, onChange) {
@@ -591,6 +2216,7 @@ function createSettingsCard(React, store) {
       row('ct-mono', t('monoFollow'), switchEl('ct-mono', prefs.monoFollow, (v) => setField('monoFollow', v))),
       row('ct-composer', t('composerFollow'), switchEl('ct-composer', prefs.composerFollow, (v) => setField('composerFollow', v))),
       row('ct-composer-width-only', t('composerWidthOnly'), switchEl('ct-composer-width-only', prefs.composerWidthOnly, (v) => setField('composerWidthOnly', v))),
+      row('ct-sticky-prompt', t('stickyPrompt'), switchEl('ct-sticky-prompt', prefs.stickyPrompt, (v) => setField('stickyPrompt', v))),
     )
   }
 }
@@ -615,12 +2241,19 @@ function apply(ctx) {
   const i18n = createTranslator(ctx)
   const t = i18n.t
   const widthHandle = createWidthHandleObserver(doc)
+  const stickyPrompt = createStickyPromptController(doc)
+  const React = getReact()
+  let stopUserNode = null
 
   let styleTag = null
   const renderStyle = (prefs) => {
     const chat = prefs.enabled === false ? '' : buildChatCss(prefs)
     const handleCss = buildWidthHandleCss(widthHandleActive(prefs))
-    const css = SETTINGS_CSS + (chat ? '\n' + chat : '') + (handleCss ? '\n' + handleCss : '')
+    const stickyCss = buildStickyCss(stickyPromptActive(prefs))
+    const css = SETTINGS_CSS
+      + (chat ? '\n' + chat : '')
+      + (handleCss ? '\n' + handleCss : '')
+      + (stickyCss ? '\n' + stickyCss : '')
     if (styleTag == null) {
       styleTag = doc.createElement('style')
       styleTag.setAttribute('data-dsh-chat-tune', '')
@@ -636,22 +2269,57 @@ function apply(ctx) {
     if (widthHandleActive(prefs)) widthHandle.start()
     else widthHandle.stop()
   }
+  const applyStickyPrompt = (prefs) => {
+    const on = stickyPromptActive(prefs)
+    if (on) stickyPrompt.start()
+    else stickyPrompt.stop()
+    if (on && React != null) {
+      if (stopUserNode == null) stopUserNode = registerUserNodeOverride(ctx, React)
+    } else if (stopUserNode != null) {
+      stopUserNode()
+      stopUserNode = null
+    }
+  }
   const syncAll = (prefs) => {
     renderStyle(prefs)
     setEnabled(prefs.enabled)
     applyWidthHandleMode(prefs)
+    applyStickyPrompt(prefs)
   }
 
   syncAll(store.get())
 
   const stopPrefs = store.subscribe(syncAll)
 
-  const stopSettings = registerSettings(ctx, getReact(), store, t)
+  const stopSettings = registerSettings(ctx, React, store, t)
+
+  let unsubSessions = null
+  try {
+    const sessions = ctx.get('sessions')
+    let lastSessionId = null
+    if (sessions && sessions.list && typeof sessions.list.subscribe === 'function') {
+      unsubSessions = sessions.list.subscribe(() => {
+        const snap = typeof sessions.list.getSnapshot === 'function' ? sessions.list.getSnapshot() : null
+        const curr = snap ? snap.current : null
+        if (curr != null && curr !== lastSessionId) {
+          lastSessionId = curr
+          restoreRetractedTurns()
+        }
+      })
+    }
+  } catch {
+    /* ignore */
+  }
 
   ctx.effect(() => () => {
     stopPrefs()
     widthHandle.stop()
+    stickyPrompt.stop()
+    if (typeof stopUserNode === 'function') stopUserNode()
+    stopUserNode = null
     if (typeof stopSettings === 'function') stopSettings()
+    if (typeof unsubSessions === 'function') unsubSessions()
+    unsubSessions = null
     i18n.dispose()
     if (styleTag != null) styleTag.remove()
     doc.body.removeAttribute('data-dsh-chat-tune')

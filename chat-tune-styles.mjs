@@ -85,6 +85,7 @@ export function buildChatCss(prefs) {
     `body[data-dsh-chat-tune] [data-conversation-scroll] :is(h1,h2,h3){margin-block-start:${gap * 2}px;margin-block-end:${gap}px}`,
     `body[data-dsh-chat-tune] [data-conversation-scroll] :is(h4,h5,h6){margin-block:${gap}px}`,
     `body[data-dsh-chat-tune] [data-conversation-scroll] li::marker{line-height:${lines.base}px}`,
+    `body[data-dsh-chat-tune] :is([data-composer-seat],[data-composer-card],[data-composer-input],[data-input-scroll]) :is(p,ul,ol,blockquote,h1,h2,h3,h4,h5,h6){margin:0!important;margin-block:0!important}`,
   ]
   if (prefs.composerFollow) {
     parts.push(
@@ -105,6 +106,19 @@ export const SETTINGS_CSS = [
   '.dsh-chat-tune-select{appearance:none;-webkit-appearance:none;position:absolute;inset:0;width:100%;height:100%;box-sizing:border-box;min-width:0;padding:0 32px 0 14px;border:none;border-radius:18px;background-color:var(--dsw-alias-bg-module-platform);font:inherit;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);cursor:pointer;background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 12 12\'%3E%3Cpath fill=\'%238b93a0\' d=\'M2.2 4.2 6 8l3.8-3.8\'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}',
   '.dsh-chat-tune-select:hover{background-color:var(--dsw-alias-interactive-bg-hover)}',
   '.dsh-chat-tune-select:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#3b82f6);outline-offset:2px}',
+  '.dsh-chat-tune-select-trigger{appearance:none;-webkit-appearance:none;box-sizing:border-box;height:36px;padding:0 14px;border:none;border-radius:18px;background-color:var(--dsw-alias-bg-module-platform);font:inherit;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);cursor:pointer;display:inline-flex;align-items:center;justify-content:space-between;gap:12px;outline:none;user-select:none;transition:background-color .15s ease}',
+  '.dsh-chat-tune-select-trigger:hover:not(:disabled){background-color:var(--dsw-alias-interactive-bg-hover)}',
+  '.dsh-chat-tune-select-trigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#3b82f6);outline-offset:2px}',
+  '.dsh-chat-tune-select-trigger.is-disabled{opacity:.45;cursor:not-allowed}',
+  '.dsh-chat-tune-select-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}',
+  '.dsh-chat-tune-select-chevron{width:12px;height:12px;flex:none;color:var(--dsw-alias-label-tertiary,#8b93a0)}',
+  '.dsh-chat-tune-select-dropdown{display:flex;flex-direction:column;gap:2px;position:fixed;max-height:260px;overflow-y:auto;z-index:5000;padding:6px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.18));border-radius:14px;background:var(--dsw-alias-bg-layer-1,#ffffff);color:var(--dsw-alias-label-primary);box-shadow:0 12px 36px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.06);box-sizing:border-box;scrollbar-width:thin}',
+  '.dsh-chat-tune-select-option{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;box-sizing:border-box;height:36px;padding:0 12px;border-radius:8px;border:none;background:transparent;color:var(--dsw-alias-label-primary,inherit);font:inherit;font-size:14px;cursor:pointer;text-align:left;transition:background-color .12s ease;user-select:none}',
+  ':is(.dsh-chat-tune-select-option:hover:not(.is-disabled),.dsh-chat-tune-select-option.is-highlighted:not(.is-disabled)){background:var(--dsw-alias-bg-module-platform,rgba(128,128,128,.08))}',
+  '.dsh-chat-tune-select-option.is-selected{background:transparent;font-weight:400}',
+  '.dsh-chat-tune-select-option.is-disabled{opacity:.4;cursor:not-allowed}',
+  '.dsh-chat-tune-select-option-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.dsh-chat-tune-select-check{width:16px;height:16px;flex:none;color:var(--dsw-alias-label-primary,currentColor);stroke-width:2.2}',
   '.dsh-chat-tune-number{box-sizing:border-box;width:84px;height:36px;padding:0 10px;border:none;border-radius:18px;background:var(--dsw-alias-bg-module-platform);font:inherit;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary)}',
   '.dsh-chat-tune-number:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#3b82f6);outline-offset:2px}',
   '.dsh-chat-tune-switch{appearance:none;width:36px;height:20px;flex:none;margin:0;border:0;border-radius:999px;background:var(--dsw-alias-border-l2);cursor:pointer;position:relative}',

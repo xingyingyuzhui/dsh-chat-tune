@@ -20,6 +20,7 @@ test('normalizePrefs applies defaults', () => {
   assert.equal(p.enabled, true)
   assert.equal(p.composerFollow, true)
   assert.equal(p.composerWidthOnly, true)
+  assert.equal(p.stickyPrompt, true)
   assert.equal(p.monoFollow, false)
   assert.equal(p.sizeCustom, false)
   assert.equal(p.widthCustom, false)
