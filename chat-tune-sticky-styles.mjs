@@ -2,7 +2,12 @@
 // Official MessageItem: actions are a sibling *below* the bubble; we shadow
 // conversation.chat.node and put time+copy inside [data-dsh-chat-tune-user-bubble].
 
-import { STICKY_BODY_ATTR, STICKY_HEAD_ATTR, STICKY_OPEN_ATTR } from './chat-tune-sticky-logic.mjs'
+import {
+  STICKY_BODY_ATTR,
+  STICKY_HEAD_ATTR,
+  STICKY_OPEN_ATTR,
+  STICKY_OVERFLOW_ATTR,
+} from './chat-tune-sticky-logic.mjs'
 
 const HEAD = `body[${STICKY_BODY_ATTR}] [${STICKY_HEAD_ATTR}]`
 const ROW = '[data-dsh-chat-tune-user-row]'
@@ -328,6 +333,9 @@ export function buildStickyCss(active) {
     'overflow:hidden;',
     'padding-top:8px;',
     'padding-bottom:8px;',
+    'cursor:default;',
+    '}',
+    `${HEAD}[${STICKY_OVERFLOW_ATTR}]:not([${STICKY_OPEN_ATTR}]) ${BUBBLE}{`,
     'cursor:pointer;',
     '}',
     `${HEAD} ${BODY},`,
@@ -353,7 +361,7 @@ export function buildStickyCss(active) {
     'overflow:auto;',
     'padding-top:12px;',
     'padding-bottom:14px;',
-    'cursor:default;',
+    'cursor:pointer;',
     '}',
     `${HEAD}[${STICKY_OPEN_ATTR}] ${BODY},`,
     `${HEAD}[${STICKY_OPEN_ATTR}] ${TEXT}{`,

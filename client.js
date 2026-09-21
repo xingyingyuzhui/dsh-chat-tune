@@ -393,6 +393,8 @@ function createWidthHandleObserver(doc) {
 const STICKY_BODY_ATTR = 'data-dsh-chat-tune-sticky'
 const STICKY_HEAD_ATTR = 'data-dsh-chat-tune-sticky-head'
 const STICKY_OPEN_ATTR = 'data-dsh-chat-tune-sticky-open'
+const STICKY_OVERFLOW_ATTR = 'data-dsh-chat-tune-sticky-overflow'
+const USER_TEXT_SELECTOR = '[data-dsh-chat-tune-user-text]'
 
 const SCROLLPORT_SELECTOR = '[data-conversation-scroll]'
 const FLOW_SELECTOR = '[data-chat-flow]'
@@ -420,6 +422,13 @@ function pickActiveUserRow(rows, scrollportTop, epsilon = 8) {
 
 function stickyPromptActive(prefs) {
   return prefs != null && prefs.enabled !== false && prefs.stickyPrompt !== false
+}
+
+function textOverflowsOneLine(el) {
+  if (el == null) return false
+  const sw = Number(el.scrollWidth)
+  const cw = Number(el.clientWidth)
+  return Number.isFinite(sw) && Number.isFinite(cw) && sw > cw + 1
 }
 
 /** Clicks on copy/edit/links should not expand or collapse the pinned prompt. */
@@ -760,6 +769,9 @@ function buildStickyCss(active) {
     'overflow:hidden;',
     'padding-top:8px;',
     'padding-bottom:8px;',
+    'cursor:default;',
+    '}',
+    `${HEAD}[${STICKY_OVERFLOW_ATTR}]:not([${STICKY_OPEN_ATTR}]) ${BUBBLE}{`,
     'cursor:pointer;',
     '}',
     `${HEAD} ${BODY},`,
@@ -785,7 +797,7 @@ function buildStickyCss(active) {
     'overflow:auto;',
     'padding-top:12px;',
     'padding-bottom:14px;',
-    'cursor:default;',
+    'cursor:pointer;',
     '}',
     `${HEAD}[${STICKY_OPEN_ATTR}] ${BODY},`,
     `${HEAD}[${STICKY_OPEN_ATTR}] ${TEXT}{`,
@@ -819,16 +831,30 @@ function createStickyPromptController(doc) {
     return all.filter(r => typeof r.hasAttribute !== 'function' || !r.hasAttribute('data-dsh-chat-tune-retracted'))
   }
 
+  function syncOverflow(row) {
+    if (row == null || typeof row.querySelector !== 'function') return
+    if (row.hasAttribute(STICKY_OPEN_ATTR)) return
+    const text = row.querySelector(USER_TEXT_SELECTOR)
+    if (textOverflowsOneLine(text)) {
+      row.setAttribute(STICKY_OVERFLOW_ATTR, '')
+      row.setAttribute('title', '点击展开')
+    } else {
+      row.removeAttribute(STICKY_OVERFLOW_ATTR)
+      row.removeAttribute('title')
+    }
+  }
+
   function onHeadClick(e) {
     if (boundHead == null) return
     if (shouldIgnoreStickyToggle(e && e.target)) return
     if (boundHead.hasAttribute(STICKY_OPEN_ATTR)) {
       boundHead.removeAttribute(STICKY_OPEN_ATTR)
-      boundHead.removeAttribute('title')
-    } else {
-      boundHead.setAttribute(STICKY_OPEN_ATTR, '')
-      boundHead.setAttribute('title', '点击收起')
+      syncOverflow(boundHead)
+      return
     }
+    if (!boundHead.hasAttribute(STICKY_OVERFLOW_ATTR)) return
+    boundHead.setAttribute(STICKY_OPEN_ATTR, '')
+    boundHead.setAttribute('title', '点击收起')
   }
 
   function bindHeadClicks(row) {
@@ -846,6 +872,7 @@ function createStickyPromptController(doc) {
       unbindHeadClicks(boundHead)
       boundHead.removeAttribute(STICKY_HEAD_ATTR)
       boundHead.removeAttribute(STICKY_OPEN_ATTR)
+      boundHead.removeAttribute(STICKY_OVERFLOW_ATTR)
       boundHead.removeAttribute('title')
       boundHead = null
     }
@@ -853,6 +880,7 @@ function createStickyPromptController(doc) {
     for (let i = 0; i < stray.length; i++) {
       stray[i].removeAttribute(STICKY_HEAD_ATTR)
       stray[i].removeAttribute(STICKY_OPEN_ATTR)
+      stray[i].removeAttribute(STICKY_OVERFLOW_ATTR)
       stray[i].removeAttribute('title')
     }
   }
@@ -862,14 +890,15 @@ function createStickyPromptController(doc) {
       if (row != null && row.getAttribute(STICKY_HEAD_ATTR) == null) {
         row.setAttribute(STICKY_HEAD_ATTR, '')
       }
+      syncOverflow(row)
       return
     }
     clearHead()
     if (row == null) return
     row.setAttribute(STICKY_HEAD_ATTR, '')
-    row.setAttribute('title', '点击展开')
     bindHeadClicks(row)
     boundHead = row
+    syncOverflow(row)
   }
 
   const LAST_USER_ATTR = 'data-dsh-chat-tune-last-user'

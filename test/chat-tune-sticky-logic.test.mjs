@@ -4,8 +4,10 @@ import {
   pickActiveUserRow,
   shouldIgnoreStickyToggle,
   stickyPromptActive,
+  textOverflowsOneLine,
   STICKY_HEAD_ATTR,
   STICKY_OPEN_ATTR,
+  STICKY_OVERFLOW_ATTR,
 } from '../chat-tune-sticky-logic.mjs'
 import { normalizePrefs } from '../chat-tune-prefs.mjs'
 
@@ -32,6 +34,13 @@ test('pickActiveUserRow takes the last row that reached the scrollport top', () 
 test('STICKY_HEAD_ATTR is stable', () => {
   assert.equal(STICKY_HEAD_ATTR, 'data-dsh-chat-tune-sticky-head')
   assert.equal(STICKY_OPEN_ATTR, 'data-dsh-chat-tune-sticky-open')
+  assert.equal(STICKY_OVERFLOW_ATTR, 'data-dsh-chat-tune-sticky-overflow')
+})
+
+test('textOverflowsOneLine is true only when scrollWidth exceeds clientWidth', () => {
+  assert.equal(textOverflowsOneLine(null), false)
+  assert.equal(textOverflowsOneLine({ scrollWidth: 40, clientWidth: 40 }), false)
+  assert.equal(textOverflowsOneLine({ scrollWidth: 80, clientWidth: 40 }), true)
 })
 
 test('shouldIgnoreStickyToggle skips action buttons', () => {

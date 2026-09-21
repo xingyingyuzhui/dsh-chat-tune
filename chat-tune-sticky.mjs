@@ -7,9 +7,12 @@ import {
   STICKY_BODY_ATTR,
   STICKY_HEAD_ATTR,
   STICKY_OPEN_ATTR,
+  STICKY_OVERFLOW_ATTR,
   USER_ROW_SELECTOR,
+  USER_TEXT_SELECTOR,
   pickActiveUserRow,
   shouldIgnoreStickyToggle,
+  textOverflowsOneLine,
 } from './chat-tune-sticky-logic.mjs'
 import { applyRetractions } from './chat-tune-user-node.mjs'
 
@@ -29,16 +32,30 @@ export function createStickyPromptController(doc) {
     return all.filter(r => typeof r.hasAttribute !== 'function' || !r.hasAttribute('data-dsh-chat-tune-retracted'))
   }
 
+  function syncOverflow(row) {
+    if (row == null || typeof row.querySelector !== 'function') return
+    if (row.hasAttribute(STICKY_OPEN_ATTR)) return
+    const text = row.querySelector(USER_TEXT_SELECTOR)
+    if (textOverflowsOneLine(text)) {
+      row.setAttribute(STICKY_OVERFLOW_ATTR, '')
+      row.setAttribute('title', '点击展开')
+    } else {
+      row.removeAttribute(STICKY_OVERFLOW_ATTR)
+      row.removeAttribute('title')
+    }
+  }
+
   function onHeadClick(e) {
     if (boundHead == null) return
     if (shouldIgnoreStickyToggle(e && e.target)) return
     if (boundHead.hasAttribute(STICKY_OPEN_ATTR)) {
       boundHead.removeAttribute(STICKY_OPEN_ATTR)
-      boundHead.removeAttribute('title')
-    } else {
-      boundHead.setAttribute(STICKY_OPEN_ATTR, '')
-      boundHead.setAttribute('title', '点击收起')
+      syncOverflow(boundHead)
+      return
     }
+    if (!boundHead.hasAttribute(STICKY_OVERFLOW_ATTR)) return
+    boundHead.setAttribute(STICKY_OPEN_ATTR, '')
+    boundHead.setAttribute('title', '点击收起')
   }
 
   function bindHeadClicks(row) {
@@ -56,6 +73,7 @@ export function createStickyPromptController(doc) {
       unbindHeadClicks(boundHead)
       boundHead.removeAttribute(STICKY_HEAD_ATTR)
       boundHead.removeAttribute(STICKY_OPEN_ATTR)
+      boundHead.removeAttribute(STICKY_OVERFLOW_ATTR)
       boundHead.removeAttribute('title')
       boundHead = null
     }
@@ -63,6 +81,7 @@ export function createStickyPromptController(doc) {
     for (let i = 0; i < stray.length; i++) {
       stray[i].removeAttribute(STICKY_HEAD_ATTR)
       stray[i].removeAttribute(STICKY_OPEN_ATTR)
+      stray[i].removeAttribute(STICKY_OVERFLOW_ATTR)
       stray[i].removeAttribute('title')
     }
   }
@@ -72,14 +91,15 @@ export function createStickyPromptController(doc) {
       if (row != null && row.getAttribute(STICKY_HEAD_ATTR) == null) {
         row.setAttribute(STICKY_HEAD_ATTR, '')
       }
+      syncOverflow(row)
       return
     }
     clearHead()
     if (row == null) return
     row.setAttribute(STICKY_HEAD_ATTR, '')
-    row.setAttribute('title', '点击展开')
     bindHeadClicks(row)
     boundHead = row
+    syncOverflow(row)
   }
 
   const LAST_USER_ATTR = 'data-dsh-chat-tune-last-user'

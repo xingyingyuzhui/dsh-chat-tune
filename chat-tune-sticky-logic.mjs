@@ -3,6 +3,8 @@
 export const STICKY_BODY_ATTR = 'data-dsh-chat-tune-sticky'
 export const STICKY_HEAD_ATTR = 'data-dsh-chat-tune-sticky-head'
 export const STICKY_OPEN_ATTR = 'data-dsh-chat-tune-sticky-open'
+export const STICKY_OVERFLOW_ATTR = 'data-dsh-chat-tune-sticky-overflow'
+export const USER_TEXT_SELECTOR = '[data-dsh-chat-tune-user-text]'
 
 export const SCROLLPORT_SELECTOR = '[data-conversation-scroll]'
 export const FLOW_SELECTOR = '[data-chat-flow]'
@@ -30,6 +32,13 @@ export function pickActiveUserRow(rows, scrollportTop, epsilon = 8) {
 
 export function stickyPromptActive(prefs) {
   return prefs != null && prefs.enabled !== false && prefs.stickyPrompt !== false
+}
+
+export function textOverflowsOneLine(el) {
+  if (el == null) return false
+  const sw = Number(el.scrollWidth)
+  const cw = Number(el.clientWidth)
+  return Number.isFinite(sw) && Number.isFinite(cw) && sw > cw + 1
 }
 
 /** Clicks on copy/edit/links should not expand or collapse the pinned prompt. */

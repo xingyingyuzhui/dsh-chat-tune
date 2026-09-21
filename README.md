@@ -27,11 +27,11 @@ dsh plugin add github:xingyingyuzhui/dsh-chat-tune
 dsh plugin --profile web add link:/abs/path/to/dsh-chat-tune
 
 # Desktop（新版 DeepSeek Harness.app / 0.1.6+）
-# 禁止 link:/file:/github: —— package.json 依赖必须是精确 semver（如 0.4.4），
+# 禁止 link:/file:/github: —— package.json 依赖必须是精确 semver（如 0.4.5），
 # 且 node_modules 里不能是符号链接。本地开发请 npm pack 后用 Desktop 内置 CLI 装 exact，
-# 或发布到 npm 再：`dsh plugin add dsh-chat-tune@0.4.4`
+# 或发布到 npm 再：`dsh plugin add dsh-chat-tune@0.4.5`
 node "/Applications/DSH Desktop.app/Contents/Resources/app.asar.unpacked/node_modules/@deepseek-ai/dsh/lib/bin.js" \
-  plugin --profile desktop add dsh-chat-tune@0.4.4
+  plugin --profile desktop add dsh-chat-tune@0.4.5
 # 未发布到 npm 时不要用 link:；否则启动页会报：
 #   desktop project: plugin dependencies must use exact registry versions
 ```
