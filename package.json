@@ -1,6 +1,6 @@
 {
   "name": "dsh-chat-tune",
-  "version": "0.4.0",
+  "version": "0.4.3",
   "description": "Tune the conversation area: font, width, line height, paragraph spacing, and Cursor-like sticky user prompts. 对话区界面设置：字号 / 字体 / 行距 / 段距 / 宽度 / 滚动钉住本轮用户消息。",
   "keywords": [
     "dsh",
@@ -55,7 +55,8 @@
       "patch": "./cordis.patch.yml"
     },
     "client": {
-      "platform": "web"
+      "platform": "web",
+      "inject": ["slots", "locale"]
     }
   }
 }

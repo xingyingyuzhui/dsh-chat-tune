@@ -249,16 +249,26 @@ function translate(lang, key, params) {
 }
 
 function createTranslator(ctx) {
-  const locale = ctx != null && typeof ctx.get === 'function' ? ctx.get('locale') : null
+  const locale = ctx != null && ctx.locale != null
+    ? ctx.locale
+    : (ctx != null && typeof ctx.get === 'function' ? ctx.get('locale') : null)
   if (locale != null && typeof locale.register === 'function' && typeof locale.bind === 'function') {
-    const dispose = locale.register(NS, COPY)
+    let dispose = function () {}
+    if (ctx != null && typeof ctx.effect === 'function') {
+      // Fiber owns the disposer — do not call register dispose again from apply cleanup.
+      ctx.effect(function () {
+        return locale.register(NS, COPY) || function () {}
+      }, 'dsh-chat-tune: locale')
+    } else {
+      dispose = locale.register(NS, COPY) || function () {}
+    }
     const bound = locale.bind(NS)
     return {
       t(key, params) { return bound(key, params) },
       subscribe(fn) {
         return typeof locale.subscribe === 'function' ? locale.subscribe(fn) : function () {}
       },
-      dispose,
+      dispose() { if (typeof dispose === 'function') dispose() },
     }
   }
   const read = () => {
@@ -471,8 +481,8 @@ function buildUserNodeCss() {
     'background:var(--dsw-specific-bubble);',
     'border-radius:16px;',
     'padding:12px 16px 14px 16px;',
-    'font-size:16px;',
-    'line-height:24px;',
+    'font-size:var(--dsh-content-font-size,14px);',
+    'line-height:calc(22px + var(--dsh-content-font-delta,0px));',
     'color:var(--dsw-alias-label-primary);',
     'word-break:break-word;',
     '}',
@@ -714,7 +724,8 @@ function buildStickyCss(active) {
     `${HEAD}{`,
     'position:sticky;',
     'top:0;',
-    'z-index:5;',
+    'z-index:20;',
+    'isolation:isolate;',
     'background:var(--dsw-alias-bg-base,#fff);',
     'padding-top:6px;',
     'padding-bottom:0;',
@@ -734,8 +745,28 @@ function buildStickyCss(active) {
     'pointer-events:none;',
     '}',
     `${HEAD} ${BUBBLE}{`,
-    'max-height:min(40vh,220px);',
-    'overflow:auto;',
+    'max-height:none;',
+    'overflow:hidden;',
+    'padding-top:8px;',
+    'padding-bottom:8px;',
+    '}',
+    `${HEAD} ${BODY},`,
+    `${HEAD} ${TEXT}{`,
+    'display:block;',
+    'max-height:none;',
+    'overflow:hidden;',
+    'white-space:nowrap;',
+    'text-overflow:ellipsis;',
+    '}',
+    `${HEAD} ${BODY}[data-collapsed]{`,
+    'max-height:none;',
+    'overflow:hidden;',
+    '}',
+    `${HEAD} ${BODY}[data-collapsed]::after,`,
+    `${HEAD} ${TOGGLE_ROW},`,
+    `${HEAD} ${EXTRA},`,
+    `${HEAD} ${REFS}{`,
+    'display:none!important;',
     '}',
     `${HEAD} ${BUBBLE}:hover ${ACTIONS},${HEAD} ${BUBBLE}:focus-within ${ACTIONS}{opacity:1!important;transform:scale(1)!important}`,
   ].join('')
@@ -894,7 +925,8 @@ function createStickyPromptController(doc) {
 // *below* the bubble; CSS cannot reliably relocate hashed IconActions.
 // Slot rule: keyed cell lowest priority wins — register at priority -1.
 
-const CONVERSATION_NS = 'conversation'
+// ui-chat owns user/steering; locale namespace is `chat` (was `conversation`).
+const CHAT_NS = 'chat'
 const NODE_PRIORITY = -1
 
 function pad2(n) {
@@ -1498,10 +1530,12 @@ function createUserMessageView(React) {
  */
 function registerUserNodeOverride(ctx, React) {
   currentCtx = ctx
-  const slots = ctx.get('slots')
+  const slots = ctx != null && ctx.slots != null
+    ? ctx.slots
+    : (ctx != null && typeof ctx.get === 'function' ? ctx.get('slots') : null)
   if (slots == null || React == null) return function () {}
   const View = createUserMessageView(React)
-  const opts = { name: 'conversation.chat.node', priority: NODE_PRIORITY, locale: CONVERSATION_NS }
+  const opts = { name: 'conversation.chat.node', priority: NODE_PRIORITY, locale: CHAT_NS }
   const stopUser = slots.inject('conversation.chat.node', function () {
     return slots.register(Object.assign({}, opts, { key: 'user' }), View)
   })
@@ -1969,6 +2003,7 @@ function getChatTuneSelect(React, customPrimitives) {
 
 // Pure CSS generation for the chat-tune overlay. No DOM — host/tests share.
 // Overrides official token seams inside the conversation-area scope:
+//   --dsh-content-font-size            (0.1.6 body/chrome; cascades into bubbles)
 //   --dsw-font-markdown-base / -h1..h4  (complete `font` shorthand)
 //   --ds-font-family-code               (code family)
 //   --dsh-chat-content-width            (message column)
@@ -2027,6 +2062,8 @@ function buildChatCss(prefs) {
   }
 
   const scroll = []
+  // Drive official 0.1.6 content chrome (bubbles, actions) + keep markdown seams.
+  scroll.push(`--dsh-content-font-size:${sizes.base}px`)
   scroll.push(`--dsw-font-markdown-base:${fontShorthand('', sizes.base, lines.base, family)}`)
   scroll.push(`--dsw-font-markdown-base-strong:${fontShorthand('600', sizes.base, lines.base, family)}`)
   scroll.push(`--dsw-font-markdown-h1:${fontShorthand('700', sizes.h1, lines.h1, family)}`)
@@ -2222,13 +2259,17 @@ function createSettingsCard(React, store) {
 }
 
 function registerSettings(ctx, React, store, t) {
-  const slots = ctx.get('slots')
+  // Prefer ctx.slots so Cordis binds this.ctx to the caller fiber (Desktop boot-safe).
+  const slots = ctx != null && ctx.slots != null
+    ? ctx.slots
+    : (ctx != null && typeof ctx.get === 'function' ? ctx.get('slots') : null)
   if (slots == null || React == null) return function () {}
   const Card = createSettingsCard(React, store)
   return slots.inject('settings.general.item', () => slots.register({
     name: 'settings.general.item',
     id: 'dsh-chat-tune',
-    order: 11,
+    // After Appearance(10), official FontSize(11), TranscriptView(12).
+    order: 13,
     locale: NS,
     label() { return t('cardTitle') },
   }, Card))

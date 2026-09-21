@@ -12,13 +12,31 @@ DeepSeek Harness Web 插件：在 **设置 → 通用设置** 里、「外观」
 dsh plugin --profile web add github:xingyingyuzhui/dsh-chat-tune
 ```
 
-装完重启 `dsh web`。打开 **设置 → 通用设置**，在「外观」下面就是本插件的控件。
+Desktop：在 App 托盘「打开终端」里执行（不要用 Homebrew 的 `--profile desktop`）：
+
+```sh
+dsh plugin add github:xingyingyuzhui/dsh-chat-tune
+```
+
+装完重启对应 UI（Desktop 需完全退出再开）。
 
 本地开发：
 
 ```sh
+# Web
 dsh plugin --profile web add link:/abs/path/to/dsh-chat-tune
+
+# Desktop（新版 DeepSeek Harness.app / 0.1.6+）
+# 禁止 link:/file:/github: —— package.json 依赖必须是精确 semver（如 0.4.3），
+# 且 node_modules 里不能是符号链接。本地开发请 npm pack 后用 Desktop 内置 CLI 装 exact，
+# 或发布到 npm 再：`dsh plugin add dsh-chat-tune@0.4.3`
+node "/Applications/DSH Desktop.app/Contents/Resources/app.asar.unpacked/node_modules/@deepseek-ai/dsh/lib/bin.js" \
+  plugin --profile desktop add dsh-chat-tune@0.4.3
+# 未发布到 npm 时不要用 link:；否则启动页会报：
+#   desktop project: plugin dependencies must use exact registry versions
 ```
+
+`dsh.client.platform` 保持 `"web"`（Desktop 也是 web client）。装完重启对应 UI。Desktop 请使用与 CLI 同代的 **DeepSeek Harness.app（0.1.6+）**；旧的 `/Applications/DSH Desktop.app`（credentials-local 0.1.0-rc.6）读不了 CLI 迁过的 `~/.dsh/.credentials.yaml`，会在出窗前直接退出——与第三方插件无关。
 
 ## 能力
 
@@ -36,7 +54,7 @@ dsh plugin --profile web add link:/abs/path/to/dsh-chat-tune
 
 ## 原理
 
-- 正文字号/字族/行距覆盖官方 seam：`--dsw-font-markdown-base` / `-h1..h4`（完整 `font` 简写）
+- 正文字号：同时写 `--dsh-content-font-size`（0.1.6 气泡/chrome）与 `--dsw-font-markdown-*`（markdown）
 - 段落间距改消息列里 `p` / 列表 / 标题的 `margin-block`
 - 内容宽度：`composerFollow` 开启时写在会话根 `[data-phase]` 上的 `--dsh-chat-content-width` 与 `--dsh-composer-card-max-width`；关闭时只改消息列
 - 输入框边缘调宽：`composerWidthOnly` 开启时裁剪官方 `[data-width-handle]` 热区，并用 `ResizeObserver` 同步 `[data-composer-seat]` 高度到 `--dsh-chat-tune-handle-height`
