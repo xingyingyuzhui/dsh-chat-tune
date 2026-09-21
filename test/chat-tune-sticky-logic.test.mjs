@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   pickActiveUserRow,
+  shouldIgnoreStickyToggle,
   stickyPromptActive,
   STICKY_HEAD_ATTR,
+  STICKY_OPEN_ATTR,
 } from '../chat-tune-sticky-logic.mjs'
 import { normalizePrefs } from '../chat-tune-prefs.mjs'
 
@@ -29,4 +31,25 @@ test('pickActiveUserRow takes the last row that reached the scrollport top', () 
 
 test('STICKY_HEAD_ATTR is stable', () => {
   assert.equal(STICKY_HEAD_ATTR, 'data-dsh-chat-tune-sticky-head')
+  assert.equal(STICKY_OPEN_ATTR, 'data-dsh-chat-tune-sticky-open')
+})
+
+test('shouldIgnoreStickyToggle skips action buttons', () => {
+  assert.equal(shouldIgnoreStickyToggle(null), false)
+  assert.equal(
+    shouldIgnoreStickyToggle({
+      closest(sel) {
+        return sel.includes('user-actions') ? {} : null
+      },
+    }),
+    true,
+  )
+  assert.equal(
+    shouldIgnoreStickyToggle({
+      closest() {
+        return null
+      },
+    }),
+    false,
+  )
 })

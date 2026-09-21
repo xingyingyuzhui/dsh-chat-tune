@@ -6,8 +6,10 @@ import {
   SCROLLPORT_SELECTOR,
   STICKY_BODY_ATTR,
   STICKY_HEAD_ATTR,
+  STICKY_OPEN_ATTR,
   USER_ROW_SELECTOR,
   pickActiveUserRow,
+  shouldIgnoreStickyToggle,
 } from './chat-tune-sticky-logic.mjs'
 import { applyRetractions } from './chat-tune-user-node.mjs'
 
@@ -27,13 +29,42 @@ export function createStickyPromptController(doc) {
     return all.filter(r => typeof r.hasAttribute !== 'function' || !r.hasAttribute('data-dsh-chat-tune-retracted'))
   }
 
+  function onHeadClick(e) {
+    if (boundHead == null) return
+    if (shouldIgnoreStickyToggle(e && e.target)) return
+    if (boundHead.hasAttribute(STICKY_OPEN_ATTR)) {
+      boundHead.removeAttribute(STICKY_OPEN_ATTR)
+      boundHead.removeAttribute('title')
+    } else {
+      boundHead.setAttribute(STICKY_OPEN_ATTR, '')
+      boundHead.setAttribute('title', '点击收起')
+    }
+  }
+
+  function bindHeadClicks(row) {
+    if (row == null || typeof row.addEventListener !== 'function') return
+    row.addEventListener('click', onHeadClick)
+  }
+
+  function unbindHeadClicks(row) {
+    if (row == null || typeof row.removeEventListener !== 'function') return
+    row.removeEventListener('click', onHeadClick)
+  }
+
   function clearHead() {
     if (boundHead != null) {
+      unbindHeadClicks(boundHead)
       boundHead.removeAttribute(STICKY_HEAD_ATTR)
+      boundHead.removeAttribute(STICKY_OPEN_ATTR)
+      boundHead.removeAttribute('title')
       boundHead = null
     }
     const stray = doc.querySelectorAll(`[${STICKY_HEAD_ATTR}]`)
-    for (let i = 0; i < stray.length; i++) stray[i].removeAttribute(STICKY_HEAD_ATTR)
+    for (let i = 0; i < stray.length; i++) {
+      stray[i].removeAttribute(STICKY_HEAD_ATTR)
+      stray[i].removeAttribute(STICKY_OPEN_ATTR)
+      stray[i].removeAttribute('title')
+    }
   }
 
   function markHead(row) {
@@ -46,6 +77,8 @@ export function createStickyPromptController(doc) {
     clearHead()
     if (row == null) return
     row.setAttribute(STICKY_HEAD_ATTR, '')
+    row.setAttribute('title', '点击展开')
+    bindHeadClicks(row)
     boundHead = row
   }
 

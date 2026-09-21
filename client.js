@@ -392,6 +392,7 @@ function createWidthHandleObserver(doc) {
 
 const STICKY_BODY_ATTR = 'data-dsh-chat-tune-sticky'
 const STICKY_HEAD_ATTR = 'data-dsh-chat-tune-sticky-head'
+const STICKY_OPEN_ATTR = 'data-dsh-chat-tune-sticky-open'
 
 const SCROLLPORT_SELECTOR = '[data-conversation-scroll]'
 const FLOW_SELECTOR = '[data-chat-flow]'
@@ -419,6 +420,16 @@ function pickActiveUserRow(rows, scrollportTop, epsilon = 8) {
 
 function stickyPromptActive(prefs) {
   return prefs != null && prefs.enabled !== false && prefs.stickyPrompt !== false
+}
+
+/** Clicks on copy/edit/links should not expand or collapse the pinned prompt. */
+function shouldIgnoreStickyToggle(target) {
+  if (target == null || typeof target.closest !== 'function') return false
+  return Boolean(
+    target.closest(
+      '[data-dsh-chat-tune-user-actions],button,a,input,textarea,[contenteditable="true"]',
+    ),
+  )
 }
 
 // Sticky prompt CSS for the chat-tune-owned user bubble.
@@ -749,6 +760,7 @@ function buildStickyCss(active) {
     'overflow:hidden;',
     'padding-top:8px;',
     'padding-bottom:8px;',
+    'cursor:pointer;',
     '}',
     `${HEAD} ${BODY},`,
     `${HEAD} ${TEXT}{`,
@@ -767,6 +779,22 @@ function buildStickyCss(active) {
     `${HEAD} ${EXTRA},`,
     `${HEAD} ${REFS}{`,
     'display:none!important;',
+    '}',
+    `${HEAD}[${STICKY_OPEN_ATTR}] ${BUBBLE}{`,
+    'max-height:min(40vh,220px);',
+    'overflow:auto;',
+    'padding-top:12px;',
+    'padding-bottom:14px;',
+    'cursor:default;',
+    '}',
+    `${HEAD}[${STICKY_OPEN_ATTR}] ${BODY},`,
+    `${HEAD}[${STICKY_OPEN_ATTR}] ${TEXT}{`,
+    'white-space:pre-wrap;',
+    'overflow:visible;',
+    'text-overflow:clip;',
+    '}',
+    `${HEAD}[${STICKY_OPEN_ATTR}] ${EXTRA}{`,
+    'display:block!important;',
     '}',
     `${HEAD} ${BUBBLE}:hover ${ACTIONS},${HEAD} ${BUBBLE}:focus-within ${ACTIONS}{opacity:1!important;transform:scale(1)!important}`,
   ].join('')
@@ -791,13 +819,42 @@ function createStickyPromptController(doc) {
     return all.filter(r => typeof r.hasAttribute !== 'function' || !r.hasAttribute('data-dsh-chat-tune-retracted'))
   }
 
+  function onHeadClick(e) {
+    if (boundHead == null) return
+    if (shouldIgnoreStickyToggle(e && e.target)) return
+    if (boundHead.hasAttribute(STICKY_OPEN_ATTR)) {
+      boundHead.removeAttribute(STICKY_OPEN_ATTR)
+      boundHead.removeAttribute('title')
+    } else {
+      boundHead.setAttribute(STICKY_OPEN_ATTR, '')
+      boundHead.setAttribute('title', '点击收起')
+    }
+  }
+
+  function bindHeadClicks(row) {
+    if (row == null || typeof row.addEventListener !== 'function') return
+    row.addEventListener('click', onHeadClick)
+  }
+
+  function unbindHeadClicks(row) {
+    if (row == null || typeof row.removeEventListener !== 'function') return
+    row.removeEventListener('click', onHeadClick)
+  }
+
   function clearHead() {
     if (boundHead != null) {
+      unbindHeadClicks(boundHead)
       boundHead.removeAttribute(STICKY_HEAD_ATTR)
+      boundHead.removeAttribute(STICKY_OPEN_ATTR)
+      boundHead.removeAttribute('title')
       boundHead = null
     }
     const stray = doc.querySelectorAll(`[${STICKY_HEAD_ATTR}]`)
-    for (let i = 0; i < stray.length; i++) stray[i].removeAttribute(STICKY_HEAD_ATTR)
+    for (let i = 0; i < stray.length; i++) {
+      stray[i].removeAttribute(STICKY_HEAD_ATTR)
+      stray[i].removeAttribute(STICKY_OPEN_ATTR)
+      stray[i].removeAttribute('title')
+    }
   }
 
   function markHead(row) {
@@ -810,6 +867,8 @@ function createStickyPromptController(doc) {
     clearHead()
     if (row == null) return
     row.setAttribute(STICKY_HEAD_ATTR, '')
+    row.setAttribute('title', '点击展开')
+    bindHeadClicks(row)
     boundHead = row
   }
 

@@ -2,6 +2,7 @@
 
 export const STICKY_BODY_ATTR = 'data-dsh-chat-tune-sticky'
 export const STICKY_HEAD_ATTR = 'data-dsh-chat-tune-sticky-head'
+export const STICKY_OPEN_ATTR = 'data-dsh-chat-tune-sticky-open'
 
 export const SCROLLPORT_SELECTOR = '[data-conversation-scroll]'
 export const FLOW_SELECTOR = '[data-chat-flow]'
@@ -29,4 +30,14 @@ export function pickActiveUserRow(rows, scrollportTop, epsilon = 8) {
 
 export function stickyPromptActive(prefs) {
   return prefs != null && prefs.enabled !== false && prefs.stickyPrompt !== false
+}
+
+/** Clicks on copy/edit/links should not expand or collapse the pinned prompt. */
+export function shouldIgnoreStickyToggle(target) {
+  if (target == null || typeof target.closest !== 'function') return false
+  return Boolean(
+    target.closest(
+      '[data-dsh-chat-tune-user-actions],button,a,input,textarea,[contenteditable="true"]',
+    ),
+  )
 }

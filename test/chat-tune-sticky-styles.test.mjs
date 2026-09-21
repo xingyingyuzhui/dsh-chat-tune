@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { STICKY_BODY_ATTR, STICKY_HEAD_ATTR } from '../chat-tune-sticky-logic.mjs'
+import { STICKY_BODY_ATTR, STICKY_HEAD_ATTR, STICKY_OPEN_ATTR } from '../chat-tune-sticky-logic.mjs'
 import { buildStickyCss, buildUserNodeCss } from '../chat-tune-sticky-styles.mjs'
 
 test('buildUserNodeCss places actions inside owned bubble tokens', () => {
@@ -35,10 +35,12 @@ test('buildStickyCss pins head and forces clock while sticky', () => {
   assert.match(css, /isolation:isolate/)
   assert.match(css, /white-space:nowrap/)
   assert.match(css, /text-overflow:ellipsis/)
+  assert.match(css, new RegExp(`\\[${STICKY_OPEN_ATTR}\\]`))
+  assert.match(css, /max-height:min\(40vh,220px\)/)
+  assert.match(css, /overflow:auto/)
   assert.match(css, /data-dsh-chat-tune-user-bubble/)
   assert.match(css, /opacity:1!important/)
   assert.doesNotMatch(css, /z-index:5/)
-  assert.doesNotMatch(css, /max-height:min\(40vh,220px\)/)
   assert.doesNotMatch(css, /grid-area:1\/1/)
   assert.doesNotMatch(css, /HEAD > div/)
 })

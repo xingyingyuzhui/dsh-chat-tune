@@ -2,7 +2,7 @@
 // Official MessageItem: actions are a sibling *below* the bubble; we shadow
 // conversation.chat.node and put time+copy inside [data-dsh-chat-tune-user-bubble].
 
-import { STICKY_BODY_ATTR, STICKY_HEAD_ATTR } from './chat-tune-sticky-logic.mjs'
+import { STICKY_BODY_ATTR, STICKY_HEAD_ATTR, STICKY_OPEN_ATTR } from './chat-tune-sticky-logic.mjs'
 
 const HEAD = `body[${STICKY_BODY_ATTR}] [${STICKY_HEAD_ATTR}]`
 const ROW = '[data-dsh-chat-tune-user-row]'
@@ -328,6 +328,7 @@ export function buildStickyCss(active) {
     'overflow:hidden;',
     'padding-top:8px;',
     'padding-bottom:8px;',
+    'cursor:pointer;',
     '}',
     `${HEAD} ${BODY},`,
     `${HEAD} ${TEXT}{`,
@@ -346,6 +347,22 @@ export function buildStickyCss(active) {
     `${HEAD} ${EXTRA},`,
     `${HEAD} ${REFS}{`,
     'display:none!important;',
+    '}',
+    `${HEAD}[${STICKY_OPEN_ATTR}] ${BUBBLE}{`,
+    'max-height:min(40vh,220px);',
+    'overflow:auto;',
+    'padding-top:12px;',
+    'padding-bottom:14px;',
+    'cursor:default;',
+    '}',
+    `${HEAD}[${STICKY_OPEN_ATTR}] ${BODY},`,
+    `${HEAD}[${STICKY_OPEN_ATTR}] ${TEXT}{`,
+    'white-space:pre-wrap;',
+    'overflow:visible;',
+    'text-overflow:clip;',
+    '}',
+    `${HEAD}[${STICKY_OPEN_ATTR}] ${EXTRA}{`,
+    'display:block!important;',
     '}',
     `${HEAD} ${BUBBLE}:hover ${ACTIONS},${HEAD} ${BUBBLE}:focus-within ${ACTIONS}{opacity:1!important;transform:scale(1)!important}`,
   ].join('')
