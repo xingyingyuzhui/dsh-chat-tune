@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({
     var exports = module.exports
 
     var name = 'dsh-chat-tune'
-    var inject = ['slots', 'locale']
+    var inject = ['slots', 'locale', 'sessions', 'timer']
 
 // Pure prefs for the chat tune overlay. Shared by runtime, settings and tests.
 
@@ -33,7 +33,7 @@ const DEFAULT_PARA = 16
 const PARA_MIN = 0
 const PARA_MAX = 80
 
-const FAMILY_PRESETS = ['system', 'sans', 'serif', 'mono', 'pingfang', 'noto']
+const FAMILY_PRESETS = ['system', 'sans', 'serif', 'mono', 'jetbrains-nerd', 'pingfang', 'noto']
 const DEFAULT_FAMILY = 'system'
 
 function coerceSelectValue(raw, numeric) {
@@ -84,6 +84,8 @@ function normalizePrefs(raw) {
     lineCustom: value.lineCustom === true,
     paraCustom: value.paraCustom === true,
     monoFollow: value.monoFollow === true,
+    fontThicken: value.fontThicken === true,
+    fontGlobal: value.fontGlobal === true,
     composerFollow: value.composerFollow !== false,
     composerWidthOnly: value.composerWidthOnly !== false,
     stickyPrompt: value.stickyPrompt !== false,
@@ -140,8 +142,11 @@ const COPY = {
     lineHeight: '行间距',
     paragraphSpacing: '段落间距',
     monoFollow: '代码块跟随正文字体',
+    fontThicken: '笔画加粗',
+    fontGlobal: '字体全局生效',
     composerFollow: '输入框跟随内容宽度',
     composerWidthOnly: '仅在输入框边缘调节宽度',
+    settingsGear: '设置',
     stickyPrompt: '滚动时钉住本轮用户消息',
     custom: '自定义',
     copy: '复制',
@@ -154,6 +159,19 @@ const COPY = {
     fork: '由此分支',
     expand: '展开全部',
     collapse: '收起',
+    sessionCopyId: '复制会话 ID',
+    sessionCopiedId: '已复制会话 ID',
+    sessionCopyFail: '复制失败',
+    sessionExportMd: '导出 Markdown',
+    sessionDelete: '删除会话',
+    sessionDeleteTitle: '删除会话',
+    sessionDeleteBody: '将永久删除该会话记录，无法恢复。',
+    sessionCancel: '取消',
+    sessionConfirmDelete: '永久删除',
+    sessionPickTitle: '选择会话',
+    sessionFail: '操作失败',
+    sessionOk: '好',
+    sessionNoId: '无法识别会话',
     'size.13': '小（13px）',
     'size.14': '偏小（14px）',
     'size.16': '标准（16px）',
@@ -163,6 +181,7 @@ const COPY = {
     'family.sans': '无衬线（Sans）',
     'family.serif': '衬线（Serif）',
     'family.mono': '等宽（Mono）',
+    'family.jetbrains-nerd': 'JetBrains Mono Nerd Font',
     'family.pingfang': '苹方（PingFang SC）',
     'family.noto': '思源黑体（Noto Sans SC）',
     'width.640': '窄（640px）',
@@ -189,8 +208,11 @@ const COPY = {
     lineHeight: 'Line height',
     paragraphSpacing: 'Paragraph spacing',
     monoFollow: 'Code blocks follow body font',
+    fontThicken: 'Thicken strokes',
+    fontGlobal: 'Apply font globally',
     composerFollow: 'Composer follows content width',
     composerWidthOnly: 'Resize width at composer edges only',
+    settingsGear: 'Settings',
     stickyPrompt: 'Pin this turn\'s user message while scrolling',
     custom: 'Custom',
     copy: 'Copy',
@@ -203,6 +225,19 @@ const COPY = {
     fork: 'Branch from here',
     expand: 'Expand all',
     collapse: 'Collapse',
+    sessionCopyId: 'Copy session ID',
+    sessionCopiedId: 'Session ID copied',
+    sessionCopyFail: 'Could not copy',
+    sessionExportMd: 'Export Markdown',
+    sessionDelete: 'Delete session',
+    sessionDeleteTitle: 'Delete session',
+    sessionDeleteBody: 'This permanently deletes the session log. This cannot be undone.',
+    sessionCancel: 'Cancel',
+    sessionConfirmDelete: 'Delete permanently',
+    sessionPickTitle: 'Choose a session',
+    sessionFail: 'Action failed',
+    sessionOk: 'OK',
+    sessionNoId: 'Could not identify the session',
     'size.13': 'Small (13px)',
     'size.14': 'Slim (14px)',
     'size.16': 'Standard (16px)',
@@ -212,6 +247,7 @@ const COPY = {
     'family.sans': 'Sans',
     'family.serif': 'Serif',
     'family.mono': 'Mono',
+    'family.jetbrains-nerd': 'JetBrains Mono Nerd Font',
     'family.pingfang': 'PingFang SC',
     'family.noto': 'Noto Sans SC',
     'width.640': 'Narrow (640px)',
@@ -289,22 +325,31 @@ function getMessageText(key, params) {
 }
 
 
-// Clip official [data-width-handle] to the composer seat height.
+// Pin official [data-width-handle] to the composer seat band only.
+// Official ConversationRoot.module.css uses top:0;bottom:0 on .body, and the
+// sticky [data-composer-seat] (z-index 7) owns the footer gutter — so a
+// clip-path that only keeps the bottom band leaves a dead hit zone. Override
+// top/height with !important and lift z-index above the seat so the side
+// gutters beside the input remain draggable.
 
 const WIDTH_HANDLE_ATTR = 'data-dsh-chat-tune-width-only'
 const WIDTH_HANDLE_HEIGHT_VAR = '--dsh-chat-tune-handle-height'
 const WIDTH_HANDLE_FALLBACK_PX = 152
+/** Match official .widthHandle[data-dragging] so the strip clears the seat. */
+const WIDTH_HANDLE_Z_INDEX = 8
 
 const SEAT_SELECTOR = '[data-composer-seat]'
+const BODY_SELECTOR = '[data-conversation-content]'
 const CONVERSATION_SELECTOR = '[data-slot="conversation"]'
 
 function buildWidthHandleCss(active) {
   if (!active) return ''
   return [
     `body[data-dsh-chat-tune][${WIDTH_HANDLE_ATTR}] [data-width-handle]{`,
-    'top:auto;',
-    'bottom:0;',
-    `height:var(${WIDTH_HANDLE_HEIGHT_VAR},${WIDTH_HANDLE_FALLBACK_PX}px);`,
+    'top:auto!important;',
+    'bottom:0!important;',
+    `height:var(${WIDTH_HANDLE_HEIGHT_VAR},${WIDTH_HANDLE_FALLBACK_PX}px)!important;`,
+    `z-index:${WIDTH_HANDLE_Z_INDEX}!important;`,
     '}',
   ].join('')
 }
@@ -337,6 +382,21 @@ function createWidthHandleObserver(doc) {
     boundSeat = null
   }
 
+  function measureSeat(seat) {
+    if (seat == null || typeof seat.getBoundingClientRect !== 'function') {
+      return seat != null && Number(seat.offsetHeight) > 0 ? seat.offsetHeight : WIDTH_HANDLE_FALLBACK_PX
+    }
+    // Bottom-anchored strip: distance from seat top to .body bottom.
+    const body = typeof seat.closest === 'function' ? seat.closest(BODY_SELECTOR) : null
+    if (body != null && typeof body.getBoundingClientRect === 'function') {
+      const seatBox = seat.getBoundingClientRect()
+      const bodyBox = body.getBoundingClientRect()
+      const fromBottom = bodyBox.bottom - seatBox.top
+      if (Number.isFinite(fromBottom) && fromBottom > 0) return fromBottom
+    }
+    return seat.offsetHeight || WIDTH_HANDLE_FALLBACK_PX
+  }
+
   function bindSeat(seat) {
     unbindSeat()
     if (seat == null) {
@@ -344,11 +404,13 @@ function createWidthHandleObserver(doc) {
       return
     }
     boundSeat = seat
-    const sync = () => publishHeight(seat.offsetHeight)
+    const sync = () => publishHeight(measureSeat(seat))
     sync()
     if (typeof ResizeObserver === 'undefined') return
     seatObserver = new ResizeObserver(sync)
     seatObserver.observe(seat)
+    const body = typeof seat.closest === 'function' ? seat.closest(BODY_SELECTOR) : null
+    if (body != null) seatObserver.observe(body)
   }
 
   function findSeat() {
@@ -371,6 +433,7 @@ function createWidthHandleObserver(doc) {
     domObserver = new MutationObserver(() => {
       const seat = findSeat()
       if (seat !== boundSeat) rebind()
+      else if (seat != null) publishHeight(measureSeat(seat))
     })
     domObserver.observe(root, { childList: true, subtree: true })
   }
@@ -2090,14 +2153,11 @@ function getChatTuneSelect(React, customPrimitives) {
 }
 
 // Pure CSS generation for the chat-tune overlay. No DOM — host/tests share.
-// Overrides official token seams inside the conversation-area scope:
-//   --dsh-content-font-size            (0.1.6 body/chrome; cascades into bubbles)
-//   --dsw-font-markdown-base / -h1..h4  (complete `font` shorthand)
-//   --ds-font-family-code               (code family)
-//   --dsh-chat-content-width            (message column)
-//   --dsh-composer-card-max-width       (composer; only when composerFollow)
-
-const OFFICIAL_BASE = 16
+// Official ui-theme FontSizeRow owns --dsh-content-font-size (12–17px).
+// This plugin only layers family / line / paragraph / width on top.
+// Width preference writes --dsh-chat-user-width (official ConversationWidthControls
+// axis); do not redefine --dsh-chat-content-width on [data-phase] — .body
+// recomputes that from --dsh-chat-user-width.
 
 function familyStack(key) {
   switch (key) {
@@ -2107,6 +2167,9 @@ function familyStack(key) {
       return "Georgia, 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', serif"
     case 'mono':
       return "ui-monospace, SFMono-Regular, Menlo, Consolas, 'JetBrains Mono', 'Courier New', monospace"
+    case 'jetbrains-nerd':
+      // PostScript / family names used by JetBrains Mono Nerd Font installs.
+      return "'JetBrainsMono Nerd Font', 'JetBrainsMonoNF', 'JetBrainsMono Nerd Font Mono', 'JetBrains Mono', ui-monospace, monospace"
     case 'pingfang':
       return "'PingFang SC', -apple-system, 'Noto Sans SC', sans-serif"
     case 'noto':
@@ -2120,54 +2183,49 @@ function fontFamilyValue(key) {
   return familyStack(key) || 'var(--dsw-font-family)'
 }
 
-function scalePx(base, officialPx) {
-  return Math.round(officialPx * (base / OFFICIAL_BASE))
-}
+const SIZE = 'var(--dsh-content-font-size,14px)'
 
-function fontShorthand(weight, sizePx, linePx, family) {
+function fontShorthand(weight, sizeExpr, lineExpr, family) {
   const prefix = weight ? weight + ' ' : ''
-  return `${prefix}${sizePx}px/${linePx}px ${family}`
+  return `${prefix}${sizeExpr}/${lineExpr} ${family}`
 }
 
 function buildChatCss(prefs) {
-  const base = prefs.fontSize
+  const familyStackValue = familyStack(prefs.fontFamily)
   const family = fontFamilyValue(prefs.fontFamily)
   const lineRatio = Number(prefs.lineHeight) || DEFAULT_LINE
-  const lhScale = lineRatio / DEFAULT_LINE
-  const sizes = {
-    base,
-    h1: scalePx(base, 24),
-    h2: scalePx(base, 22),
-    h3: scalePx(base, 20),
-    h4: scalePx(base, 16),
-  }
-  const lines = {
-    base: Math.round(base * lineRatio),
-    h1: Math.round(scalePx(base, 34) * lhScale),
-    h2: Math.round(scalePx(base, 32) * lhScale),
-    h3: Math.round(scalePx(base, 30) * lhScale),
-    h4: Math.round(scalePx(base, 28) * lhScale),
-  }
+  const customLineHeight = lineRatio !== DEFAULT_LINE
+  const needsFontOverrides = familyStackValue != null || customLineHeight
+  const delta = 'var(--dsh-content-font-delta,0px)'
+  const lineBase = `calc((24px + ${delta}) * ${lineRatio} / ${DEFAULT_LINE})`
+  // Match the official token ladder exactly; only scale line-height when asked.
+  const h1 = `calc(21px + ${delta})`
+  const h2 = `calc(19px + ${delta})`
+  const h3 = `calc(18px + ${delta})`
+  const h4 = SIZE
+  const h1Line = `calc((30px + ${delta}) * ${lineRatio} / ${DEFAULT_LINE})`
+  const h2Line = `calc((28px + ${delta}) * ${lineRatio} / ${DEFAULT_LINE})`
+  const h3Line = `calc((26px + ${delta}) * ${lineRatio} / ${DEFAULT_LINE})`
+  const h4Line = lineBase
 
   const scroll = []
-  // Drive official 0.1.6 content chrome (bubbles, actions) + keep markdown seams.
-  scroll.push(`--dsh-content-font-size:${sizes.base}px`)
-  scroll.push(`--dsw-font-markdown-base:${fontShorthand('', sizes.base, lines.base, family)}`)
-  scroll.push(`--dsw-font-markdown-base-strong:${fontShorthand('600', sizes.base, lines.base, family)}`)
-  scroll.push(`--dsw-font-markdown-h1:${fontShorthand('700', sizes.h1, lines.h1, family)}`)
-  scroll.push(`--dsw-font-markdown-h2:${fontShorthand('700', sizes.h2, lines.h2, family)}`)
-  scroll.push(`--dsw-font-markdown-h3:${fontShorthand('700', sizes.h3, lines.h3, family)}`)
-  scroll.push(`--dsw-font-markdown-h4:${fontShorthand('600', sizes.h4, lines.h4, family)}`)
-  scroll.push(`--dsw-font-markdown-base-font-size:${sizes.base}px`)
-  scroll.push(`--dsw-font-markdown-base-line-height:${lines.base}px`)
-  scroll.push(`--dsw-font-markdown-base-font-family:${family}`)
+  // In true system/default mode, don't shadow DSH's font or typography tokens.
+  // When a family or custom line-height is selected, preserve the official size
+  // ladder and add only the requested override. FontSizeRow remains authoritative.
+  if (needsFontOverrides) {
+    scroll.push(`--dsw-font-markdown-base:${fontShorthand('', SIZE, lineBase, family)}`)
+    scroll.push(`--dsw-font-markdown-base-strong:${fontShorthand('600', SIZE, lineBase, family)}`)
+    scroll.push(`--dsw-font-markdown-h1:${fontShorthand('700', h1, h1Line, family)}`)
+    scroll.push(`--dsw-font-markdown-h2:${fontShorthand('700', h2, h2Line, family)}`)
+    scroll.push(`--dsw-font-markdown-h3:${fontShorthand('700', h3, h3Line, family)}`)
+    scroll.push(`--dsw-font-markdown-h4:${fontShorthand('600', h4, h4Line, family)}`)
+    scroll.push(`--dsw-font-markdown-base-font-size:${SIZE}`)
+    scroll.push(`--dsw-font-markdown-base-line-height:${lineBase}`)
+    scroll.push(`--dsw-font-markdown-base-font-family:${family}`)
+  }
 
   const codeFamily = prefs.monoFollow ? familyStack(prefs.fontFamily) : null
   if (codeFamily != null) scroll.push(`--ds-font-family-code:${codeFamily}`)
-
-  if (!prefs.composerFollow) {
-    scroll.push(`--dsh-chat-content-width:${prefs.contentWidth}px`)
-  }
 
   const gap = prefs.paragraphSpacing
   const parts = [
@@ -2176,13 +2234,43 @@ function buildChatCss(prefs) {
     `body[data-dsh-chat-tune] [data-conversation-scroll] :is(ul,ol,blockquote):not(li :is(ul,ol,blockquote)){margin-block:${gap}px}`,
     `body[data-dsh-chat-tune] [data-conversation-scroll] :is(h1,h2,h3){margin-block-start:${gap * 2}px;margin-block-end:${gap}px}`,
     `body[data-dsh-chat-tune] [data-conversation-scroll] :is(h4,h5,h6){margin-block:${gap}px}`,
-    `body[data-dsh-chat-tune] [data-conversation-scroll] li::marker{line-height:${lines.base}px}`,
     `body[data-dsh-chat-tune] :is([data-composer-seat],[data-composer-card],[data-composer-input],[data-input-scroll]) :is(p,ul,ol,blockquote,h1,h2,h3,h4,h5,h6){margin:0!important;margin-block:0!important}`,
   ]
+  if (customLineHeight) {
+    parts.push(`body[data-dsh-chat-tune] [data-conversation-scroll] li::marker{line-height:${lineBase}}`)
+  }
+  // Push the chosen family onto the host font axis so sidebar / settings /
+  // chrome that read --dsw-font-family follow the conversation pick.
+  const stack = familyStack(prefs.fontFamily)
+  if (prefs.fontGlobal && stack != null) {
+    const global = [`--dsw-font-family:${stack}`, `font-family:${stack}`]
+    if (codeFamily != null) global.push(`--ds-font-family-code:${codeFamily}`)
+    parts.push(`body[data-dsh-chat-tune]{${global.join(';')}}`)
+  }
+  // Official width axis: --dsh-chat-user-width on [data-phase] (same node
+  // ConversationWidthControls publishes to). .body then derives content/composer.
   if (prefs.composerFollow) {
     parts.push(
-      `body[data-dsh-chat-tune] [data-phase]{--dsh-chat-content-width:${prefs.contentWidth}px;--dsh-composer-card-max-width:calc(var(--dsh-chat-content-width) + 32px)}`,
+      `body[data-dsh-chat-tune] [data-phase]{--dsh-chat-user-width:${prefs.contentWidth}px}`,
     )
+  } else {
+    parts.push(
+      `body[data-dsh-chat-tune] [data-conversation-scroll]{--dsh-chat-content-width:${prefs.contentWidth}px}`,
+    )
+  }
+  // Web stand-in for Ghostty font-thicken: a hairline stroke that densifies glyphs
+  // without bumping font-weight (headings stay at their declared weight).
+  if (prefs.fontThicken) {
+    if (prefs.fontGlobal) {
+      parts.push(
+        'body[data-dsh-chat-tune]{-webkit-text-stroke:0.28px currentColor;paint-order:stroke fill}',
+      )
+    } else {
+      parts.push(
+        'body[data-dsh-chat-tune] [data-conversation-scroll]{-webkit-text-stroke:0.28px currentColor;paint-order:stroke fill}',
+        'body[data-dsh-chat-tune] [data-composer-seat]{-webkit-text-stroke:0.28px currentColor;paint-order:stroke fill}',
+      )
+    }
   }
   return parts.join('\n')
 }
@@ -2313,13 +2401,9 @@ function createSettingsCard(React, store) {
     return React.createElement('div', { className: 'dsh-chat-tune-group' },
       React.createElement('div', { className: 'dsh-chat-tune-title' }, t('cardTitle')),
       row('ct-enable', t('enable'), switchEl('ct-enable', prefs.enabled, (v) => setField('enabled', v))),
-      row('ct-size', t('fontSize'), customControl(
-        'ct-size', SIZE_STEPS, prefs.fontSize, prefs.sizeCustom, 'size.',
-        (v) => setPrefs(store.set(v == null ? { sizeCustom: true } : { sizeCustom: false, fontSize: v })),
-        (v) => setField('fontSize', v),
-        SIZE_MIN, SIZE_MAX,
-      )),
+      // Font size: owned by official settings → 字号 (FontSizeRow / --dsh-content-font-size).
       row('ct-family', t('fontFamily'), select('ct-family', familyOptions, prefs.fontFamily, (v) => setField('fontFamily', v), false)),
+      row('ct-font-global', t('fontGlobal'), switchEl('ct-font-global', prefs.fontGlobal, (v) => setField('fontGlobal', v))),
       row('ct-line', t('lineHeight'), customControl(
         'ct-line', LINE_STEPS, prefs.lineHeight, prefs.lineCustom, 'line.',
         (v) => setPrefs(store.set(v == null ? { lineCustom: true } : { lineCustom: false, lineHeight: v })),
@@ -2339,6 +2423,7 @@ function createSettingsCard(React, store) {
         WIDTH_MIN, WIDTH_MAX,
       )),
       row('ct-mono', t('monoFollow'), switchEl('ct-mono', prefs.monoFollow, (v) => setField('monoFollow', v))),
+      row('ct-thicken', t('fontThicken'), switchEl('ct-thicken', prefs.fontThicken, (v) => setField('fontThicken', v))),
       row('ct-composer', t('composerFollow'), switchEl('ct-composer', prefs.composerFollow, (v) => setField('composerFollow', v))),
       row('ct-composer-width-only', t('composerWidthOnly'), switchEl('ct-composer-width-only', prefs.composerWidthOnly, (v) => setField('composerWidthOnly', v))),
       row('ct-sticky-prompt', t('stickyPrompt'), switchEl('ct-sticky-prompt', prefs.stickyPrompt, (v) => setField('stickyPrompt', v))),
@@ -2363,6 +2448,745 @@ function registerSettings(ctx, React, store, t) {
   }, Card))
 }
 
+// Move 设置 out of the account bubble onto a gear beside the username.
+// Official AccountMenu (ui-settings-account) owns sign-in, feedback, and
+// sign-out. This only adds the gear and hides the settings row in that menu.
+
+const GEAR_ATTR = 'data-dsh-chat-tune-settings-gear'
+const ACCOUNT_ATTR = 'data-dsh-chat-tune-account'
+const HIDE_ATTR = 'data-dsh-chat-tune-hide-settings'
+
+const ACCOUNT_TRIGGER_LABELS = ['账号菜单', 'Account menu']
+const SETTINGS_ITEM_LABELS = ['设置', 'Settings']
+const CONTACT_ITEM_LABELS = ['意见反馈', 'Feedback']
+
+// Official IconSettingsOutlineMedium (ui-primitives, stroke 1.3, 16px).
+const GEAR_SVG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" stroke-width="1.3"><path d="M8 9.75012C8.9665 9.75012 9.75 8.96662 9.75 8.00012C9.75 7.03362 8.9665 6.25012 8 6.25012C7.0335 6.25012 6.25 7.03362 6.25 8.00012C6.25 8.96662 7.0335 9.75012 8 9.75012Z" stroke="currentColor"/><path d="M13.0107 7.79377C12.9505 7.89401 12.9205 7.94413 12.9205 7.99951C12.9205 8.0549 12.9505 8.10502 13.0106 8.20528L13.9849 9.83006C14.045 9.93029 14.0751 9.9804 14.0751 10.0358C14.0751 10.0911 14.045 10.1413 13.9849 10.2415L13.0037 11.8777C12.9468 11.9726 12.9184 12.0201 12.8725 12.0461C12.8267 12.072 12.7713 12.072 12.6607 12.072H10.6704C10.5598 12.072 10.5045 12.072 10.4586 12.098C10.4128 12.1239 10.3843 12.1714 10.3274 12.2662L9.33825 13.9142C9.28133 14.009 9.25287 14.0564 9.20703 14.0823C9.16118 14.1083 9.10588 14.1083 8.99529 14.1083H7.00486C6.89426 14.1083 6.83896 14.1083 6.79312 14.0823C6.74727 14.0564 6.71881 14.009 6.6619 13.9142L5.67273 12.2662C5.61581 12.1714 5.58735 12.1239 5.54151 12.098C5.49566 12.072 5.44036 12.072 5.32977 12.072H3.33945C3.2288 12.072 3.17347 12.072 3.12761 12.0461C3.08176 12.0201 3.0533 11.9726 2.9964 11.8777L2.0152 10.2415C1.9551 10.1413 1.92505 10.0911 1.92505 10.0358C1.92505 9.9804 1.9551 9.93029 2.0152 9.83006L2.98951 8.20528C3.04963 8.10502 3.07969 8.0549 3.07969 7.99951C3.07968 7.94413 3.04961 7.89401 2.98946 7.79377L2.01529 6.17011C1.95514 6.06987 1.92507 6.01975 1.92507 5.96437C1.92506 5.90899 1.95512 5.85886 2.01524 5.7586L2.9964 4.1224C3.0533 4.0275 3.08176 3.98005 3.12761 3.95408C3.17347 3.92811 3.2288 3.92811 3.33945 3.92811H5.32977C5.44036 3.92811 5.49566 3.92811 5.54151 3.90216C5.58735 3.87621 5.61581 3.82879 5.67273 3.73397L6.6619 2.08599C6.71881 1.99116 6.74727 1.94375 6.79312 1.9178C6.83896 1.89185 6.89426 1.89185 7.00486 1.89185H8.99529C9.10588 1.89185 9.16118 1.89185 9.20703 1.9178C9.25287 1.94375 9.28133 1.99116 9.33825 2.08599L10.3274 3.73397C10.3843 3.82879 10.4128 3.87621 10.4586 3.90216C10.5045 3.92811 10.5598 3.92811 10.6704 3.92811H12.6607C12.7713 3.92811 12.8267 3.92811 12.8725 3.95408C12.9184 3.98005 12.9468 4.0275 13.0037 4.1224L13.9849 5.7586C14.045 5.85886 14.0751 5.90899 14.0751 5.96437C14.0751 6.01975 14.045 6.06987 13.9849 6.17011L13.0107 7.79377Z" stroke="currentColor" stroke-miterlimit="10"/></svg>'
+
+function itemLabel(el) {
+  return String(el?.textContent ?? '').replace(/\s+/g, ' ').trim()
+}
+
+function isAccountTrigger(el) {
+  if (el == null || el.tagName !== 'BUTTON') return false
+  return ACCOUNT_TRIGGER_LABELS.includes(el.getAttribute('aria-label') || '')
+}
+
+function isAccountMenu(items) {
+  const labels = items.map(itemLabel)
+  const hasSettings = labels.some((label) => SETTINGS_ITEM_LABELS.includes(label))
+  const hasContact = labels.some((label) => CONTACT_ITEM_LABELS.includes(label))
+  return hasSettings && hasContact
+}
+
+function settingsItem(items) {
+  return items.find((el) => SETTINGS_ITEM_LABELS.includes(itemLabel(el))) ?? null
+}
+
+function buildSettingsGearCss() {
+  return [
+    `[${ACCOUNT_ATTR}]{display:flex;align-items:center;gap:2px;min-width:0}`,
+    `[${ACCOUNT_ATTR}]>span{flex:1;min-width:0;width:auto}`,
+    `[${GEAR_ATTR}]{display:inline-flex;align-items:center;justify-content:center;flex:none;box-sizing:border-box;width:44px;height:44px;margin:0;padding:0;border:0;border-radius:12px;background:transparent;color:var(--dsw-alias-label-secondary,var(--dsw-alias-label-tertiary,#8b93a0));cursor:pointer}`,
+    `[${GEAR_ATTR}]:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12));color:var(--dsw-alias-label-primary,inherit)}`,
+    `[${GEAR_ATTR}]:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#3b82f6);outline-offset:2px}`,
+    `[${HIDE_ATTR}]{display:none!important}`,
+  ].join('')
+}
+
+function createSettingsGearController(doc, label) {
+  let observer = null
+  let active = false
+  const gearLabel = () => (typeof label === 'function' ? label() : 'Settings')
+
+  function hideSettingsRows() {
+    const menus = doc.querySelectorAll('[role="menu"]')
+    for (const menu of menus) {
+      const items = [...menu.querySelectorAll('[role="menuitem"]')]
+      if (!isAccountMenu(items)) continue
+      const item = settingsItem(items)
+      if (item != null) item.setAttribute(HIDE_ATTR, '')
+    }
+  }
+
+  function findSettingsItem() {
+    const menus = doc.querySelectorAll('[role="menu"]')
+    for (const menu of menus) {
+      const items = [...menu.querySelectorAll('[role="menuitem"]')]
+      if (!isAccountMenu(items)) continue
+      const item = settingsItem(items)
+      if (item != null) return item
+    }
+    return null
+  }
+
+  function activateSettingsItem(item) {
+    item.removeAttribute(HIDE_ATTR)
+    item.click()
+  }
+
+  function openSettings(trigger) {
+    if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click()
+    const ready = findSettingsItem()
+    if (ready != null) {
+      activateSettingsItem(ready)
+      return true
+    }
+    // AccountMenu mounts the portal on the click's React commit, after this handler.
+    let left = 8
+    const raf = doc.defaultView?.requestAnimationFrame ?? globalThis.requestAnimationFrame
+    const retry = () => {
+      const item = findSettingsItem()
+      if (item != null) {
+        activateSettingsItem(item)
+        return
+      }
+      left -= 1
+      if (left > 0 && typeof raf === 'function') raf(retry)
+    }
+    if (typeof raf === 'function') raf(retry)
+    return false
+  }
+
+  function mount(trigger) {
+    if (trigger.getAttribute('data-collapsed') === 'true') {
+      unmount(trigger)
+      return
+    }
+    const anchor = trigger.parentElement
+    const row = anchor?.parentElement
+    if (row == null || anchor == null) return
+    if (row.getAttribute(ACCOUNT_ATTR) == null) row.setAttribute(ACCOUNT_ATTR, '')
+    let gear = row.querySelector(`[${GEAR_ATTR}]`)
+    if (gear == null) {
+      gear = doc.createElement('button')
+      gear.type = 'button'
+      gear.setAttribute(GEAR_ATTR, '')
+      const name = gearLabel()
+      gear.setAttribute('aria-label', name)
+      gear.innerHTML = GEAR_SVG
+      gear.addEventListener('click', (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        openSettings(trigger)
+      })
+      anchor.insertAdjacentElement('afterend', gear)
+    } else if (gear.getAttribute('aria-label') !== gearLabel()) {
+      gear.setAttribute('aria-label', gearLabel())
+    }
+  }
+
+  function unmount(trigger) {
+    const row = trigger.parentElement?.parentElement
+    const gear = row?.querySelector(`[${GEAR_ATTR}]`)
+    gear?.remove()
+  }
+
+  let scheduled = false
+  let mutating = false
+
+  function scan() {
+    if (!active || mutating) return
+    mutating = true
+    try {
+      const buttons = doc.querySelectorAll('button[aria-label]')
+      for (const button of buttons) {
+        if (isAccountTrigger(button)) mount(button)
+      }
+      if (doc.querySelector('[role="menu"]') != null) hideSettingsRows()
+    } finally {
+      mutating = false
+    }
+  }
+
+  function schedule() {
+    if (!active || scheduled) return
+    scheduled = true
+    const raf = doc.defaultView?.requestAnimationFrame ?? globalThis.requestAnimationFrame
+    const run = () => {
+      scheduled = false
+      scan()
+    }
+    if (typeof raf === 'function') raf(run)
+    else run()
+  }
+
+  function start() {
+    if (active) return
+    active = true
+    scan()
+    if (typeof MutationObserver === 'undefined') return
+    // Child list only. Watching aria-label retriggers this observer: mount
+    // writes that attribute, and a whole-document attribute listener never goes idle.
+    observer = new MutationObserver(schedule)
+    const root = doc.body ?? doc.documentElement
+    if (root != null) observer.observe(root, { childList: true, subtree: true })
+  }
+
+  function stop() {
+    if (!active) return
+    active = false
+    observer?.disconnect()
+    observer = null
+    const gears = doc.querySelectorAll(`[${GEAR_ATTR}]`)
+    for (const gear of gears) gear.remove()
+    const rows = doc.querySelectorAll(`[${ACCOUNT_ATTR}]`)
+    for (const row of rows) row.removeAttribute(ACCOUNT_ATTR)
+  }
+
+  return { start, stop, scan, openSettings, mount }
+}
+
+const SESSION_ID_RE = /^session-[A-Za-z0-9-]{6,}$/
+
+function isSessionId(value) {
+  return typeof value === 'string' && SESSION_ID_RE.test(value)
+}
+
+function reactFiber(el) {
+  if (el == null) return null
+  for (const key in el) {
+    if (key.indexOf('__reactFiber$') === 0 || key.indexOf('__reactInternalInstance$') === 0) return el[key]
+  }
+  return null
+}
+
+function sessionIdFromValue(value) {
+  if (isSessionId(value)) return value
+  if (value != null && typeof value === 'object') {
+    if (isSessionId(value.id)) return value.id
+    if (isSessionId(value.sessionId)) return value.sessionId
+  }
+  return ''
+}
+
+// Official session rows do not put the id on the DOM. The ⋯ menu is
+// portaled, but its React fiber still walks back to SessionNodeItem.
+function sessionIdFromEl(el) {
+  if (el == null) return ''
+  const stamped = typeof el.getAttribute === 'function' ? el.getAttribute('data-session-id') : ''
+  if (isSessionId(stamped)) return stamped
+  let fiber = reactFiber(el)
+  let hops = 0
+  while (fiber != null && hops < 80) {
+    const fromKey = sessionIdFromValue(fiber.key)
+    if (fromKey) return fromKey
+    const props = fiber.memoizedProps || fiber.pendingProps
+    if (props != null) {
+      const fromNode = sessionIdFromValue(props.node)
+      if (fromNode) return fromNode
+      const fromSid = sessionIdFromValue(props.sessionId)
+      if (fromSid) return fromSid
+    }
+    fiber = fiber.return
+    hops += 1
+  }
+  return ''
+}
+
+function tagRow(row) {
+  if (row == null) return ''
+  const id = sessionIdFromEl(row)
+  if (id) row.setAttribute('data-session-id', id)
+  return id
+}
+
+function titleOfRow(row) {
+  if (row == null) return ''
+  const button = row.querySelector('[aria-label]')
+  if (button != null) {
+    const label = button.getAttribute('aria-label') || ''
+    const zh = label.match(/会话[“"](.+)[”"]的操作/)
+    if (zh) return zh[1].trim()
+    const en = label.match(/Session actions for (.+)$/)
+    if (en) return en[1].trim()
+  }
+  const titleEl = row.querySelector('[class*="title"]')
+  if (titleEl != null) {
+    const text = (titleEl.textContent || '').trim()
+    if (text !== '') return text
+  }
+  return ''
+}
+
+function matchCatalog(catalog, title) {
+  if (!title) return []
+  return catalog.filter((row) => row.title === title)
+}
+
+function resolveFromRow(row, lastSessionId, catalog) {
+  const id = tagRow(row) || lastSessionId
+  if (isSessionId(id)) return { sessionId: id }
+  const title = titleOfRow(row)
+  const hits = matchCatalog(catalog, title)
+  if (hits.length === 1) {
+    if (row) row.setAttribute('data-session-id', hits[0].id)
+    return { sessionId: hits[0].id }
+  }
+  if (hits.length > 1) return { title, candidates: hits }
+  if (title !== '') return { title }
+  return null
+}
+
+const ITEM_ATTR = 'data-dct-session-item'
+
+const SESSION_MENU_CSS = [
+  'body[data-dsh-chat-tune] .dct-menu-sep{height:1px;margin:4px 8px;background:var(--dsw-alias-border-l2,rgba(127,127,127,.25))}',
+  'body[data-dsh-chat-tune] .dct-menu-item{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:8px 10px;border:none;border-radius:10px;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);cursor:pointer;user-select:none;white-space:nowrap;text-align:left;background:transparent}',
+  'body[data-dsh-chat-tune] .dct-menu-item:hover{background:var(--dsw-alias-interactive-bg-hover)}',
+  'body[data-dsh-chat-tune] [' + ITEM_ATTR + '].dct-danger,body[data-dsh-chat-tune] [' + ITEM_ATTR + '].dct-danger .dct-menu-icon,body[data-dsh-chat-tune] [' + ITEM_ATTR + '].dct-danger .dct-menu-label{color:var(--dsw-alias-state-error-primary,#ef4444)}',
+  'body[data-dsh-chat-tune] [' + ITEM_ATTR + '].dct-danger:hover{background:var(--dsw-alias-interactive-bg-hover-danger,rgba(239,68,68,.12))}',
+  'body[data-dsh-chat-tune] .dct-menu-icon{display:inline-flex;flex:none;width:16px;height:16px;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary)}',
+  'body[data-dsh-chat-tune] .dct-menu-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  'body[data-dsh-chat-tune] .dct-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45)}',
+  'body[data-dsh-chat-tune] .dct-dialog{min-width:320px;max-width:420px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-3,#1b1e24);box-shadow:var(--dsw-shadow-lv3,0 12px 40px rgba(0,0,0,.4));font-size:13px;line-height:1.6}',
+  'body[data-dsh-chat-tune] .dct-dialog-head{padding:14px 16px 4px;font-size:15px;font-weight:600;color:var(--dsw-alias-label-primary)}',
+  'body[data-dsh-chat-tune] .dct-dialog-body{padding:8px 16px;color:var(--dsw-alias-label-secondary);word-break:break-all}',
+  'body[data-dsh-chat-tune] .dct-dialog-actions{display:flex;justify-content:flex-end;gap:8px;padding:10px 16px 14px}',
+  'body[data-dsh-chat-tune] .dct-btn{padding:6px 14px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer;font-size:13px}',
+  'body[data-dsh-chat-tune] .dct-btn:hover{background:var(--dsw-alias-interactive-bg-hover)}',
+  'body[data-dsh-chat-tune] .dct-btn.dct-primary{background:var(--dsw-alias-brand-primary,#3b82f6);border-color:transparent;color:#fff}',
+  'body[data-dsh-chat-tune] .dct-btn.dct-danger{background:var(--dsw-alias-state-error-primary,#ef4444);border-color:transparent;color:#fff}',
+  'body[data-dsh-chat-tune] .dct-candidate{padding:8px 12px;border-radius:8px;cursor:pointer;border:1px solid var(--dsw-alias-border-l2);margin-bottom:6px}',
+  'body[data-dsh-chat-tune] .dct-candidate:hover{background:var(--dsw-alias-interactive-bg-hover)}',
+  'body[data-dsh-chat-tune] .dct-toast{position:fixed;left:50%;bottom:28px;z-index:2147483001;transform:translateX(-50%);padding:8px 14px;border-radius:10px;background:var(--dsw-alias-bg-layer-3,#1b1e24);border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px;box-shadow:var(--dsw-shadow-lv3,0 8px 24px rgba(0,0,0,.28));pointer-events:none}',
+  '@media (prefers-reduced-motion:reduce){body[data-dsh-chat-tune] .dct-menu-item,body[data-dsh-chat-tune] .dct-btn{transition:none}}',
+].join('\n')
+
+const ICON_EXPORT = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v8M5 5l3-3 3 3M3 10v3h10v-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+const ICON_COPY = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="5.5" y="5.5" width="7" height="8" rx="1.2" stroke="currentColor" stroke-width="1.4"/><path d="M4 10.5H3.7A1.2 1.2 0 0 1 2.5 9.3V3.7A1.2 1.2 0 0 1 3.7 2.5h5.6A1.2 1.2 0 0 1 10.5 3.7V4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>'
+const ICON_TRASH = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 4.5h9M6 4.5V3h4v1.5M5 6.5v6h6v-6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+
+// Append copy-id / export Markdown / permanent-delete to the official session ⋯ menu.
+// Official rename / fork / archive / pin stay host-native — do not duplicate.
+function createSessionMenuController(doc, opts) {
+  const t = opts.t
+  const detectLang = opts.detectLang
+  let lastRow = null
+  let lastSessionId = ''
+  let catalog = []
+  let unsubLocale = function () {}
+  let observer = null
+  let stopTimer = null
+  let started = false
+  let scheduled = false
+
+  function post(path, payload) {
+    return fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-DSH-Chat-Tune': '1' },
+      body: JSON.stringify(payload),
+    }).then((res) => res.json().catch(() => ({ ok: false, error: 'bad response' })))
+  }
+
+  function refreshCatalog() {
+    return post('/dsh-chat-tune/catalog', {}).then((data) => {
+      catalog = data && data.ok === true && Array.isArray(data.sessions) ? data.sessions : []
+      return catalog
+    }).catch(() => {
+      catalog = []
+      return catalog
+    })
+  }
+
+  function payloadForAction() {
+    let id = lastSessionId
+    if (lastRow != null) id = tagRow(lastRow) || id
+    if (isSessionId(id)) return { sessionId: id }
+    return resolveFromRow(lastRow, lastSessionId, catalog)
+  }
+
+  function closeMenus() {
+    doc.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }))
+    doc.body.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  }
+
+  function dialog(title, bodyText, actions) {
+    const overlay = doc.createElement('div')
+    overlay.className = 'dct-overlay'
+    const box = doc.createElement('div')
+    box.className = 'dct-dialog'
+    const head = doc.createElement('div')
+    head.className = 'dct-dialog-head'
+    head.textContent = title
+    const body = doc.createElement('div')
+    body.className = 'dct-dialog-body'
+    if (typeof bodyText === 'string') body.textContent = bodyText
+    else body.appendChild(bodyText)
+    const foot = doc.createElement('div')
+    foot.className = 'dct-dialog-actions'
+    actions.forEach((action) => {
+      const btn = doc.createElement('button')
+      btn.type = 'button'
+      btn.className = 'dct-btn ' + (action.tone || '')
+      btn.textContent = action.label
+      btn.addEventListener('click', () => {
+        overlay.remove()
+        if (action.onClick) action.onClick()
+      })
+      foot.appendChild(btn)
+    })
+    box.appendChild(head)
+    box.appendChild(body)
+    box.appendChild(foot)
+    overlay.appendChild(box)
+    overlay.addEventListener('click', (event) => {
+      if (event.target === overlay) overlay.remove()
+    })
+    doc.body.appendChild(overlay)
+    return overlay
+  }
+
+  function alertError(message) {
+    let text = String(message || '')
+    if (text.indexOf('still live') !== -1) text = detectLang() === 'zh' ? '会话还在运行，没能从内存里卸下。' : text
+    else if (text.indexOf('files not found') !== -1) text = detectLang() === 'zh' ? '找不到会话文件。' : text
+    dialog(t('sessionFail'), text, [{ label: t('sessionOk'), tone: 'dct-primary' }])
+  }
+
+  function downloadMarkdown(data) {
+    const blob = new Blob([data.markdown], { type: 'text/markdown;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = doc.createElement('a')
+    a.href = url
+    a.download = data.filename || 'session.md'
+    doc.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => { URL.revokeObjectURL(url) }, 3000)
+  }
+
+  function runExport(payload) {
+    payload.lang = detectLang()
+    return post('/dsh-chat-tune/export', payload).then((data) => {
+      if (data.ok !== true) {
+        if (data.ambiguous === true) return pickCandidate(data.candidates, 'export')
+        alertError(data.error)
+        return
+      }
+      downloadMarkdown(data)
+    }).catch((error) => { alertError(error) })
+  }
+
+  function clientSessions(ctx) {
+    try {
+      return ctx.sessions || (typeof ctx.get === 'function' ? ctx.get('sessions') : null)
+    } catch {
+      return null
+    }
+  }
+
+  function toast(message) {
+    const existing = doc.querySelector('.dct-toast')
+    if (existing != null) existing.remove()
+    const el = doc.createElement('div')
+    el.className = 'dct-toast'
+    el.setAttribute(ITEM_ATTR, '')
+    el.textContent = message
+    doc.body.appendChild(el)
+    setTimeout(() => { if (el.parentNode) el.remove() }, 1800)
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      return navigator.clipboard.writeText(text)
+    }
+    return new Promise((resolve, reject) => {
+      const ta = doc.createElement('textarea')
+      ta.value = text
+      ta.setAttribute('readonly', '')
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0'
+      doc.body.appendChild(ta)
+      ta.select()
+      try {
+        if (doc.execCommand('copy')) resolve()
+        else reject(new Error('copy failed'))
+      } catch (error) {
+        reject(error)
+      }
+      ta.remove()
+    })
+  }
+
+  function afterDelete(ctx, sessionId) {
+    const sessions = clientSessions(ctx)
+    if (sessions != null && sessions.list != null && typeof sessions.list.getSnapshot === 'function') {
+      const snap = sessions.list.getSnapshot()
+      if (snap != null && snap.current === sessionId && typeof sessions.clear === 'function') {
+        sessions.clear()
+      }
+    }
+    if (sessions != null && typeof sessions.refresh === 'function') {
+      Promise.resolve(sessions.refresh()).catch(() => { /* list stream may already have dropped it */ })
+    }
+    const rows = doc.querySelectorAll('[role="treeitem"][data-session-id="' + sessionId + '"]')
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i]
+      row.setAttribute('hidden', '')
+      row.style.display = 'none'
+    }
+    if (lastSessionId === sessionId) lastSessionId = ''
+    if (lastRow != null && lastRow.getAttribute('data-session-id') === sessionId) lastRow = null
+  }
+
+  function runDelete(ctx, payload) {
+    return post('/dsh-chat-tune/delete', payload).then((data) => {
+      if (data.ok !== true) {
+        if (data.ambiguous === true) return pickCandidate(data.candidates, 'delete')
+        alertError(data.error)
+        return
+      }
+      try {
+        afterDelete(ctx, data.sessionId || payload.sessionId)
+      } catch {
+        // Delete already committed; UI sync must not look like a failed delete.
+      }
+    }).catch((error) => { alertError(error) })
+  }
+
+  function withPayload(ctx, action, payload) {
+    if (payload == null) {
+      alertError(t('sessionNoId'))
+      return
+    }
+    if (payload.candidates) {
+      pickCandidate(payload.candidates, action)
+      return
+    }
+    if (payload.sessionId) lastSessionId = payload.sessionId
+    if (action === 'export') runExport(payload)
+    else if (action === 'copy') runCopy(payload)
+    else runDelete(ctx, payload)
+  }
+
+  function runCopy(payload) {
+    const id = payload && payload.sessionId
+    if (!isSessionId(id)) {
+      alertError(t('sessionNoId'))
+      return
+    }
+    copyText(id).then(() => {
+      toast(t('sessionCopiedId'))
+    }).catch(() => {
+      alertError(t('sessionCopyFail'))
+    })
+  }
+
+  function handleCopy(ctx) {
+    const payload = payloadForAction()
+    closeMenus()
+    if (payload != null && payload.sessionId) {
+      runCopy(payload)
+      return
+    }
+    refreshCatalog().then(() => { withPayload(ctx, 'copy', payloadForAction()) })
+  }
+
+  function handleExport(ctx) {
+    const payload = payloadForAction()
+    closeMenus()
+    if (payload != null && payload.sessionId) {
+      runExport(payload)
+      return
+    }
+    refreshCatalog().then(() => { withPayload(ctx, 'export', payloadForAction()) })
+  }
+
+  function handleDelete(ctx) {
+    const payload = payloadForAction()
+    closeMenus()
+    dialog(t('sessionDeleteTitle'), t('sessionDeleteBody'), [
+      { label: t('sessionCancel'), tone: '' },
+      {
+        label: t('sessionConfirmDelete'), tone: 'dct-danger',
+        onClick: function () {
+          if (payload != null && payload.sessionId) {
+            runDelete(ctx, payload)
+            return
+          }
+          refreshCatalog().then(() => { withPayload(ctx, 'delete', payloadForAction()) })
+        },
+      },
+    ])
+  }
+
+  function pickCandidate(candidates, action) {
+    const list = doc.createElement('div')
+    ;(candidates || []).forEach((candidate) => {
+      const row = doc.createElement('div')
+      row.className = 'dct-candidate'
+      let line = candidate.title || candidate.id
+      if (candidate.cwd) line += ' · ' + candidate.cwd
+      row.textContent = line
+      row.addEventListener('click', () => {
+        const payload = { sessionId: candidate.id }
+        if (action === 'export') runExport(payload)
+        else runDelete(opts.ctx, payload)
+      })
+      list.appendChild(row)
+    })
+    dialog(t('sessionPickTitle'), list, [{ label: t('sessionCancel'), tone: '' }])
+  }
+
+  function isSessionMenu(menu) {
+    const text = menu.textContent || ''
+    return /归档会话|Archive session|分叉会话|Fork session/.test(text)
+  }
+
+  function makeItem(label, danger, iconSvg, onClick, templateItem, sessionId, actionName) {
+    const item = doc.createElement('button')
+    item.type = 'button'
+    item.setAttribute('role', 'menuitem')
+    item.setAttribute(ITEM_ATTR, '')
+    if (actionName) item.setAttribute('data-dct-action', actionName)
+    if (isSessionId(sessionId)) item.setAttribute('data-session-id', sessionId)
+    item.className = 'dct-menu-item' + (danger ? ' dct-danger' : '')
+    if (templateItem != null && templateItem.className) item.className += ' ' + templateItem.className
+    const icon = doc.createElement('span')
+    icon.className = 'dct-menu-icon'
+    if (templateItem != null) {
+      const officialIcon = templateItem.querySelector('[class*="itemIcon"], [class*="icon"]')
+      if (officialIcon != null && officialIcon.className) icon.className += ' ' + officialIcon.className
+    }
+    icon.innerHTML = iconSvg
+    const labelEl = doc.createElement('span')
+    labelEl.className = 'dct-menu-label'
+    if (templateItem != null) {
+      const officialLabel = templateItem.querySelector('[class*="itemLabel"], [class*="label"]')
+      if (officialLabel != null && officialLabel.className) labelEl.className += ' ' + officialLabel.className
+    }
+    labelEl.textContent = label
+    item.appendChild(icon)
+    item.appendChild(labelEl)
+    item.addEventListener('click', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      const bound = item.getAttribute('data-session-id')
+      if (isSessionId(bound)) lastSessionId = bound
+      onClick()
+    })
+    return item
+  }
+
+  function relabelMenuItems() {
+    const items = doc.querySelectorAll('[' + ITEM_ATTR + '][data-dct-action]')
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]
+      const action = item.getAttribute('data-dct-action')
+      const key = action === 'copy' ? 'sessionCopyId'
+        : action === 'export' ? 'sessionExportMd'
+          : action === 'delete' ? 'sessionDelete'
+            : ''
+      if (!key) continue
+      const labelEl = item.querySelector('.dct-menu-label')
+      if (labelEl != null) labelEl.textContent = t(key)
+    }
+  }
+
+  function ensureItems(ctx, menu) {
+    if (menu.closest && menu.closest('[data-dar-menu]')) return
+    if (menu.getAttribute('data-dar-menu') === '1') return
+    if (!isSessionMenu(menu)) return
+    if (menu.querySelector('[' + ITEM_ATTR + ']') != null) return
+    const sessionId = sessionIdFromEl(menu) || tagRow(lastRow) || lastSessionId
+    if (isSessionId(sessionId)) lastSessionId = sessionId
+    const template = menu.querySelector('[role="menuitem"]')
+    const sep = doc.createElement('div')
+    sep.className = 'dct-menu-sep'
+    sep.setAttribute(ITEM_ATTR, '')
+    sep.setAttribute('role', 'separator')
+    if (template != null && template.parentNode != null && template.parentNode.parentNode === menu.querySelector('[role="presentation"]')) {
+      const officialSep = menu.querySelector('[role="separator"]')
+      if (officialSep != null && officialSep.className) sep.className = officialSep.className
+    }
+    const copyItem = makeItem(t('sessionCopyId'), false, ICON_COPY, () => handleCopy(ctx), template, sessionId, 'copy')
+    const exportItem = makeItem(t('sessionExportMd'), false, ICON_EXPORT, () => handleExport(ctx), template, sessionId, 'export')
+    const deleteItem = makeItem(t('sessionDelete'), true, ICON_TRASH, () => handleDelete(ctx), template, sessionId, 'delete')
+    const container = menu.querySelector('[role="presentation"]') || menu
+    container.appendChild(sep)
+    container.appendChild(copyItem)
+    container.appendChild(exportItem)
+    container.appendChild(deleteItem)
+  }
+
+  function scanMenus(ctx) {
+    const rows = doc.querySelectorAll('[role="treeitem"]')
+    for (let r = 0; r < rows.length; r++) {
+      if (rows[r].querySelector('[aria-label]') != null) tagRow(rows[r])
+    }
+    const menus = doc.querySelectorAll('[role="menu"]')
+    for (let i = 0; i < menus.length; i++) {
+      const menu = menus[i]
+      if (menu.offsetParent === null && menu.getBoundingClientRect().width === 0) continue
+      ensureItems(ctx, menu)
+    }
+  }
+
+  function requestScan(ctx) {
+    if (scheduled) return
+    scheduled = true
+    const run = function () { scheduled = false; scanMenus(ctx) }
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run)
+    else run()
+  }
+
+  const capture = function (event) {
+    const target = event.target
+    const row = target && typeof target.closest === 'function'
+      ? target.closest('[role="treeitem"]')
+      : null
+    if (row != null && row.querySelector('[aria-label]') != null) {
+      lastRow = row
+      lastSessionId = tagRow(row) || lastSessionId
+    }
+  }
+
+  return {
+    css: SESSION_MENU_CSS,
+    start(ctx) {
+      if (started) return
+      started = true
+      opts.ctx = ctx
+      doc.addEventListener('pointerdown', capture, true)
+      doc.addEventListener('click', capture, true)
+      observer = new MutationObserver(() => { requestScan(ctx) })
+      observer.observe(doc.body, { childList: true, subtree: true })
+      try {
+        const timer = typeof ctx.get === 'function' ? ctx.get('timer') : ctx.timer
+        if (timer != null && typeof timer.interval === 'function') {
+          stopTimer = timer.interval(() => { scanMenus(ctx) }, 2000)
+        }
+      } catch { /* timer optional */ }
+      try {
+        if (ctx.locale && typeof ctx.locale.subscribe === 'function') {
+          unsubLocale = ctx.locale.subscribe(() => { relabelMenuItems() }) || function () {}
+        }
+      } catch { /* locale optional */ }
+      refreshCatalog()
+      requestScan(ctx)
+    },
+    stop() {
+      if (!started) return
+      started = false
+      if (observer != null) observer.disconnect()
+      observer = null
+      if (typeof stopTimer === 'function') stopTimer()
+      stopTimer = null
+      unsubLocale()
+      unsubLocale = function () {}
+      doc.removeEventListener('pointerdown', capture, true)
+      doc.removeEventListener('click', capture, true)
+      const overlays = doc.querySelectorAll('.dct-overlay')
+      for (let i = 0; i < overlays.length; i++) overlays[i].remove()
+      const items = doc.querySelectorAll('[' + ITEM_ATTR + ']')
+      for (let j = 0; j < items.length; j++) items[j].remove()
+      lastRow = null
+      lastSessionId = ''
+      catalog = []
+    },
+  }
+}
+
 // dsh-chat-tune —— Client half body. Applies CSS seams, owns prefs, registers settings.
 function apply(ctx) {
   const doc = document
@@ -2371,6 +3195,20 @@ function apply(ctx) {
   const t = i18n.t
   const widthHandle = createWidthHandleObserver(doc)
   const stickyPrompt = createStickyPromptController(doc)
+  const settingsGear = createSettingsGearController(doc, () => t('settingsGear'))
+  const sessionMenu = createSessionMenuController(doc, {
+    t,
+    detectLang: () => {
+      try {
+        const snap = ctx.locale && (ctx.locale.getLocale ? ctx.locale.getLocale() : ctx.locale.getSnapshot())
+        if (snap && typeof snap.active === 'string' && snap.active) return detectLang(snap.active)
+      } catch { /* fall through */ }
+      const tag = (doc.documentElement && doc.documentElement.lang)
+        || (typeof navigator !== 'undefined' ? navigator.language : '')
+        || 'zh'
+      return detectLang(tag)
+    },
+  })
   const React = getReact()
   let stopUserNode = null
 
@@ -2380,6 +3218,8 @@ function apply(ctx) {
     const handleCss = buildWidthHandleCss(widthHandleActive(prefs))
     const stickyCss = buildStickyCss(stickyPromptActive(prefs))
     const css = SETTINGS_CSS
+      + '\n' + buildSettingsGearCss()
+      + '\n' + sessionMenu.css
       + (chat ? '\n' + chat : '')
       + (handleCss ? '\n' + handleCss : '')
       + (stickyCss ? '\n' + stickyCss : '')
@@ -2416,6 +3256,16 @@ function apply(ctx) {
     applyStickyPrompt(prefs)
   }
 
+  try {
+    settingsGear.start()
+  } catch {
+    /* a gear failure must not wedge the client boot */
+  }
+  try {
+    sessionMenu.start(ctx)
+  } catch {
+    /* menu failure must not wedge the client boot */
+  }
   syncAll(store.get())
 
   const stopPrefs = store.subscribe(syncAll)
@@ -2444,6 +3294,8 @@ function apply(ctx) {
     stopPrefs()
     widthHandle.stop()
     stickyPrompt.stop()
+    settingsGear.stop()
+    sessionMenu.stop()
     if (typeof stopUserNode === 'function') stopUserNode()
     stopUserNode = null
     if (typeof stopSettings === 'function') stopSettings()

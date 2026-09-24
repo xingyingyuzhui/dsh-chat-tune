@@ -1,19 +1,28 @@
-// Clip official [data-width-handle] to the composer seat height.
+// Pin official [data-width-handle] to the composer seat band only.
+// Official ConversationRoot.module.css uses top:0;bottom:0 on .body, and the
+// sticky [data-composer-seat] (z-index 7) owns the footer gutter — so a
+// clip-path that only keeps the bottom band leaves a dead hit zone. Override
+// top/height with !important and lift z-index above the seat so the side
+// gutters beside the input remain draggable.
 
 export const WIDTH_HANDLE_ATTR = 'data-dsh-chat-tune-width-only'
 export const WIDTH_HANDLE_HEIGHT_VAR = '--dsh-chat-tune-handle-height'
 export const WIDTH_HANDLE_FALLBACK_PX = 152
+/** Match official .widthHandle[data-dragging] so the strip clears the seat. */
+export const WIDTH_HANDLE_Z_INDEX = 8
 
 const SEAT_SELECTOR = '[data-composer-seat]'
+const BODY_SELECTOR = '[data-conversation-content]'
 const CONVERSATION_SELECTOR = '[data-slot="conversation"]'
 
 export function buildWidthHandleCss(active) {
   if (!active) return ''
   return [
     `body[data-dsh-chat-tune][${WIDTH_HANDLE_ATTR}] [data-width-handle]{`,
-    'top:auto;',
-    'bottom:0;',
-    `height:var(${WIDTH_HANDLE_HEIGHT_VAR},${WIDTH_HANDLE_FALLBACK_PX}px);`,
+    'top:auto!important;',
+    'bottom:0!important;',
+    `height:var(${WIDTH_HANDLE_HEIGHT_VAR},${WIDTH_HANDLE_FALLBACK_PX}px)!important;`,
+    `z-index:${WIDTH_HANDLE_Z_INDEX}!important;`,
     '}',
   ].join('')
 }
@@ -46,6 +55,21 @@ export function createWidthHandleObserver(doc) {
     boundSeat = null
   }
 
+  function measureSeat(seat) {
+    if (seat == null || typeof seat.getBoundingClientRect !== 'function') {
+      return seat != null && Number(seat.offsetHeight) > 0 ? seat.offsetHeight : WIDTH_HANDLE_FALLBACK_PX
+    }
+    // Bottom-anchored strip: distance from seat top to .body bottom.
+    const body = typeof seat.closest === 'function' ? seat.closest(BODY_SELECTOR) : null
+    if (body != null && typeof body.getBoundingClientRect === 'function') {
+      const seatBox = seat.getBoundingClientRect()
+      const bodyBox = body.getBoundingClientRect()
+      const fromBottom = bodyBox.bottom - seatBox.top
+      if (Number.isFinite(fromBottom) && fromBottom > 0) return fromBottom
+    }
+    return seat.offsetHeight || WIDTH_HANDLE_FALLBACK_PX
+  }
+
   function bindSeat(seat) {
     unbindSeat()
     if (seat == null) {
@@ -53,11 +77,13 @@ export function createWidthHandleObserver(doc) {
       return
     }
     boundSeat = seat
-    const sync = () => publishHeight(seat.offsetHeight)
+    const sync = () => publishHeight(measureSeat(seat))
     sync()
     if (typeof ResizeObserver === 'undefined') return
     seatObserver = new ResizeObserver(sync)
     seatObserver.observe(seat)
+    const body = typeof seat.closest === 'function' ? seat.closest(BODY_SELECTOR) : null
+    if (body != null) seatObserver.observe(body)
   }
 
   function findSeat() {
@@ -80,6 +106,7 @@ export function createWidthHandleObserver(doc) {
     domObserver = new MutationObserver(() => {
       const seat = findSeat()
       if (seat !== boundSeat) rebind()
+      else if (seat != null) publishHeight(measureSeat(seat))
     })
     domObserver.observe(root, { childList: true, subtree: true })
   }

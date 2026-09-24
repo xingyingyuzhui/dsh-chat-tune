@@ -1,13 +1,11 @@
 // Pure CSS generation for the chat-tune overlay. No DOM — host/tests share.
-// Overrides official token seams inside the conversation-area scope:
-//   --dsw-font-markdown-base / -h1..h4  (complete `font` shorthand)
-//   --ds-font-family-code               (code family)
-//   --dsh-chat-content-width            (message column)
-//   --dsh-composer-card-max-width       (composer; only when composerFollow)
+// Official ui-theme FontSizeRow owns --dsh-content-font-size (12–17px).
+// This plugin only layers family / line / paragraph / width on top.
+// Width preference writes --dsh-chat-user-width (official ConversationWidthControls
+// axis); do not redefine --dsh-chat-content-width on [data-phase] — .body
+// recomputes that from --dsh-chat-user-width.
 
 import { DEFAULT_LINE } from './chat-tune-prefs.mjs'
-
-const OFFICIAL_BASE = 16
 
 export function familyStack(key) {
   switch (key) {
@@ -17,6 +15,9 @@ export function familyStack(key) {
       return "Georgia, 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', serif"
     case 'mono':
       return "ui-monospace, SFMono-Regular, Menlo, Consolas, 'JetBrains Mono', 'Courier New', monospace"
+    case 'jetbrains-nerd':
+      // PostScript / family names used by JetBrains Mono Nerd Font installs.
+      return "'JetBrainsMono Nerd Font', 'JetBrainsMonoNF', 'JetBrainsMono Nerd Font Mono', 'JetBrains Mono', ui-monospace, monospace"
     case 'pingfang':
       return "'PingFang SC', -apple-system, 'Noto Sans SC', sans-serif"
     case 'noto':
@@ -30,52 +31,49 @@ export function fontFamilyValue(key) {
   return familyStack(key) || 'var(--dsw-font-family)'
 }
 
-function scalePx(base, officialPx) {
-  return Math.round(officialPx * (base / OFFICIAL_BASE))
-}
+const SIZE = 'var(--dsh-content-font-size,14px)'
 
-function fontShorthand(weight, sizePx, linePx, family) {
+function fontShorthand(weight, sizeExpr, lineExpr, family) {
   const prefix = weight ? weight + ' ' : ''
-  return `${prefix}${sizePx}px/${linePx}px ${family}`
+  return `${prefix}${sizeExpr}/${lineExpr} ${family}`
 }
 
 export function buildChatCss(prefs) {
-  const base = prefs.fontSize
+  const familyStackValue = familyStack(prefs.fontFamily)
   const family = fontFamilyValue(prefs.fontFamily)
   const lineRatio = Number(prefs.lineHeight) || DEFAULT_LINE
-  const lhScale = lineRatio / DEFAULT_LINE
-  const sizes = {
-    base,
-    h1: scalePx(base, 24),
-    h2: scalePx(base, 22),
-    h3: scalePx(base, 20),
-    h4: scalePx(base, 16),
-  }
-  const lines = {
-    base: Math.round(base * lineRatio),
-    h1: Math.round(scalePx(base, 34) * lhScale),
-    h2: Math.round(scalePx(base, 32) * lhScale),
-    h3: Math.round(scalePx(base, 30) * lhScale),
-    h4: Math.round(scalePx(base, 28) * lhScale),
-  }
+  const customLineHeight = lineRatio !== DEFAULT_LINE
+  const needsFontOverrides = familyStackValue != null || customLineHeight
+  const delta = 'var(--dsh-content-font-delta,0px)'
+  const lineBase = `calc((24px + ${delta}) * ${lineRatio} / ${DEFAULT_LINE})`
+  // Match the official token ladder exactly; only scale line-height when asked.
+  const h1 = `calc(21px + ${delta})`
+  const h2 = `calc(19px + ${delta})`
+  const h3 = `calc(18px + ${delta})`
+  const h4 = SIZE
+  const h1Line = `calc((30px + ${delta}) * ${lineRatio} / ${DEFAULT_LINE})`
+  const h2Line = `calc((28px + ${delta}) * ${lineRatio} / ${DEFAULT_LINE})`
+  const h3Line = `calc((26px + ${delta}) * ${lineRatio} / ${DEFAULT_LINE})`
+  const h4Line = lineBase
 
   const scroll = []
-  scroll.push(`--dsw-font-markdown-base:${fontShorthand('', sizes.base, lines.base, family)}`)
-  scroll.push(`--dsw-font-markdown-base-strong:${fontShorthand('600', sizes.base, lines.base, family)}`)
-  scroll.push(`--dsw-font-markdown-h1:${fontShorthand('700', sizes.h1, lines.h1, family)}`)
-  scroll.push(`--dsw-font-markdown-h2:${fontShorthand('700', sizes.h2, lines.h2, family)}`)
-  scroll.push(`--dsw-font-markdown-h3:${fontShorthand('700', sizes.h3, lines.h3, family)}`)
-  scroll.push(`--dsw-font-markdown-h4:${fontShorthand('600', sizes.h4, lines.h4, family)}`)
-  scroll.push(`--dsw-font-markdown-base-font-size:${sizes.base}px`)
-  scroll.push(`--dsw-font-markdown-base-line-height:${lines.base}px`)
-  scroll.push(`--dsw-font-markdown-base-font-family:${family}`)
+  // In true system/default mode, don't shadow DSH's font or typography tokens.
+  // When a family or custom line-height is selected, preserve the official size
+  // ladder and add only the requested override. FontSizeRow remains authoritative.
+  if (needsFontOverrides) {
+    scroll.push(`--dsw-font-markdown-base:${fontShorthand('', SIZE, lineBase, family)}`)
+    scroll.push(`--dsw-font-markdown-base-strong:${fontShorthand('600', SIZE, lineBase, family)}`)
+    scroll.push(`--dsw-font-markdown-h1:${fontShorthand('700', h1, h1Line, family)}`)
+    scroll.push(`--dsw-font-markdown-h2:${fontShorthand('700', h2, h2Line, family)}`)
+    scroll.push(`--dsw-font-markdown-h3:${fontShorthand('700', h3, h3Line, family)}`)
+    scroll.push(`--dsw-font-markdown-h4:${fontShorthand('600', h4, h4Line, family)}`)
+    scroll.push(`--dsw-font-markdown-base-font-size:${SIZE}`)
+    scroll.push(`--dsw-font-markdown-base-line-height:${lineBase}`)
+    scroll.push(`--dsw-font-markdown-base-font-family:${family}`)
+  }
 
   const codeFamily = prefs.monoFollow ? familyStack(prefs.fontFamily) : null
   if (codeFamily != null) scroll.push(`--ds-font-family-code:${codeFamily}`)
-
-  if (!prefs.composerFollow) {
-    scroll.push(`--dsh-chat-content-width:${prefs.contentWidth}px`)
-  }
 
   const gap = prefs.paragraphSpacing
   const parts = [
@@ -84,13 +82,43 @@ export function buildChatCss(prefs) {
     `body[data-dsh-chat-tune] [data-conversation-scroll] :is(ul,ol,blockquote):not(li :is(ul,ol,blockquote)){margin-block:${gap}px}`,
     `body[data-dsh-chat-tune] [data-conversation-scroll] :is(h1,h2,h3){margin-block-start:${gap * 2}px;margin-block-end:${gap}px}`,
     `body[data-dsh-chat-tune] [data-conversation-scroll] :is(h4,h5,h6){margin-block:${gap}px}`,
-    `body[data-dsh-chat-tune] [data-conversation-scroll] li::marker{line-height:${lines.base}px}`,
     `body[data-dsh-chat-tune] :is([data-composer-seat],[data-composer-card],[data-composer-input],[data-input-scroll]) :is(p,ul,ol,blockquote,h1,h2,h3,h4,h5,h6){margin:0!important;margin-block:0!important}`,
   ]
+  if (customLineHeight) {
+    parts.push(`body[data-dsh-chat-tune] [data-conversation-scroll] li::marker{line-height:${lineBase}}`)
+  }
+  // Push the chosen family onto the host font axis so sidebar / settings /
+  // chrome that read --dsw-font-family follow the conversation pick.
+  const stack = familyStack(prefs.fontFamily)
+  if (prefs.fontGlobal && stack != null) {
+    const global = [`--dsw-font-family:${stack}`, `font-family:${stack}`]
+    if (codeFamily != null) global.push(`--ds-font-family-code:${codeFamily}`)
+    parts.push(`body[data-dsh-chat-tune]{${global.join(';')}}`)
+  }
+  // Official width axis: --dsh-chat-user-width on [data-phase] (same node
+  // ConversationWidthControls publishes to). .body then derives content/composer.
   if (prefs.composerFollow) {
     parts.push(
-      `body[data-dsh-chat-tune] [data-phase]{--dsh-chat-content-width:${prefs.contentWidth}px;--dsh-composer-card-max-width:calc(var(--dsh-chat-content-width) + 32px)}`,
+      `body[data-dsh-chat-tune] [data-phase]{--dsh-chat-user-width:${prefs.contentWidth}px}`,
     )
+  } else {
+    parts.push(
+      `body[data-dsh-chat-tune] [data-conversation-scroll]{--dsh-chat-content-width:${prefs.contentWidth}px}`,
+    )
+  }
+  // Web stand-in for Ghostty font-thicken: a hairline stroke that densifies glyphs
+  // without bumping font-weight (headings stay at their declared weight).
+  if (prefs.fontThicken) {
+    if (prefs.fontGlobal) {
+      parts.push(
+        'body[data-dsh-chat-tune]{-webkit-text-stroke:0.28px currentColor;paint-order:stroke fill}',
+      )
+    } else {
+      parts.push(
+        'body[data-dsh-chat-tune] [data-conversation-scroll]{-webkit-text-stroke:0.28px currentColor;paint-order:stroke fill}',
+        'body[data-dsh-chat-tune] [data-composer-seat]{-webkit-text-stroke:0.28px currentColor;paint-order:stroke fill}',
+      )
+    }
   }
   return parts.join('\n')
 }

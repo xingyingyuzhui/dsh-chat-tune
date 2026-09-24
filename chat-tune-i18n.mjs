@@ -12,8 +12,11 @@ export const COPY = {
     lineHeight: '行间距',
     paragraphSpacing: '段落间距',
     monoFollow: '代码块跟随正文字体',
+    fontThicken: '笔画加粗',
+    fontGlobal: '字体全局生效',
     composerFollow: '输入框跟随内容宽度',
     composerWidthOnly: '仅在输入框边缘调节宽度',
+    settingsGear: '设置',
     stickyPrompt: '滚动时钉住本轮用户消息',
     custom: '自定义',
     copy: '复制',
@@ -26,6 +29,19 @@ export const COPY = {
     fork: '由此分支',
     expand: '展开全部',
     collapse: '收起',
+    sessionCopyId: '复制会话 ID',
+    sessionCopiedId: '已复制会话 ID',
+    sessionCopyFail: '复制失败',
+    sessionExportMd: '导出 Markdown',
+    sessionDelete: '删除会话',
+    sessionDeleteTitle: '删除会话',
+    sessionDeleteBody: '将永久删除该会话记录，无法恢复。',
+    sessionCancel: '取消',
+    sessionConfirmDelete: '永久删除',
+    sessionPickTitle: '选择会话',
+    sessionFail: '操作失败',
+    sessionOk: '好',
+    sessionNoId: '无法识别会话',
     'size.13': '小（13px）',
     'size.14': '偏小（14px）',
     'size.16': '标准（16px）',
@@ -35,6 +51,7 @@ export const COPY = {
     'family.sans': '无衬线（Sans）',
     'family.serif': '衬线（Serif）',
     'family.mono': '等宽（Mono）',
+    'family.jetbrains-nerd': 'JetBrains Mono Nerd Font',
     'family.pingfang': '苹方（PingFang SC）',
     'family.noto': '思源黑体（Noto Sans SC）',
     'width.640': '窄（640px）',
@@ -61,8 +78,11 @@ export const COPY = {
     lineHeight: 'Line height',
     paragraphSpacing: 'Paragraph spacing',
     monoFollow: 'Code blocks follow body font',
+    fontThicken: 'Thicken strokes',
+    fontGlobal: 'Apply font globally',
     composerFollow: 'Composer follows content width',
     composerWidthOnly: 'Resize width at composer edges only',
+    settingsGear: 'Settings',
     stickyPrompt: 'Pin this turn\'s user message while scrolling',
     custom: 'Custom',
     copy: 'Copy',
@@ -75,6 +95,19 @@ export const COPY = {
     fork: 'Branch from here',
     expand: 'Expand all',
     collapse: 'Collapse',
+    sessionCopyId: 'Copy session ID',
+    sessionCopiedId: 'Session ID copied',
+    sessionCopyFail: 'Could not copy',
+    sessionExportMd: 'Export Markdown',
+    sessionDelete: 'Delete session',
+    sessionDeleteTitle: 'Delete session',
+    sessionDeleteBody: 'This permanently deletes the session log. This cannot be undone.',
+    sessionCancel: 'Cancel',
+    sessionConfirmDelete: 'Delete permanently',
+    sessionPickTitle: 'Choose a session',
+    sessionFail: 'Action failed',
+    sessionOk: 'OK',
+    sessionNoId: 'Could not identify the session',
     'size.13': 'Small (13px)',
     'size.14': 'Slim (14px)',
     'size.16': 'Standard (16px)',
@@ -84,6 +117,7 @@ export const COPY = {
     'family.sans': 'Sans',
     'family.serif': 'Serif',
     'family.mono': 'Mono',
+    'family.jetbrains-nerd': 'JetBrains Mono Nerd Font',
     'family.pingfang': 'PingFang SC',
     'family.noto': 'Noto Sans SC',
     'width.640': 'Narrow (640px)',
@@ -121,16 +155,26 @@ export function translate(lang, key, params) {
 }
 
 export function createTranslator(ctx) {
-  const locale = ctx != null && typeof ctx.get === 'function' ? ctx.get('locale') : null
+  const locale = ctx != null && ctx.locale != null
+    ? ctx.locale
+    : (ctx != null && typeof ctx.get === 'function' ? ctx.get('locale') : null)
   if (locale != null && typeof locale.register === 'function' && typeof locale.bind === 'function') {
-    const dispose = locale.register(NS, COPY)
+    let dispose = function () {}
+    if (ctx != null && typeof ctx.effect === 'function') {
+      // Fiber owns the disposer — do not call register dispose again from apply cleanup.
+      ctx.effect(function () {
+        return locale.register(NS, COPY) || function () {}
+      }, 'dsh-chat-tune: locale')
+    } else {
+      dispose = locale.register(NS, COPY) || function () {}
+    }
     const bound = locale.bind(NS)
     return {
       t(key, params) { return bound(key, params) },
       subscribe(fn) {
         return typeof locale.subscribe === 'function' ? locale.subscribe(fn) : function () {}
       },
-      dispose,
+      dispose() { if (typeof dispose === 'function') dispose() },
     }
   }
   const read = () => {

@@ -22,6 +22,10 @@ const parts = [
   'chat-tune-select.mjs',
   'chat-tune-styles.mjs',
   'chat-tune-settings.mjs',
+  'chat-tune-settings-gear.mjs',
+  'chat-tune-session-identity.mjs',
+  'chat-tune-session-menu-styles.mjs',
+  'chat-tune-session-menu.mjs',
   'chat-tune-runtime.mjs',
 ].map((file) => stripModule(readFileSync(join(root, file), 'utf8')))
 
@@ -35,7 +39,7 @@ const body = `window.__ModuleLoader__.load({
     var exports = module.exports
 
     var name = 'dsh-chat-tune'
-    var inject = ['slots', 'locale']
+    var inject = ['slots', 'locale', 'sessions', 'timer']
 
 ${parts.join('\n')}
 

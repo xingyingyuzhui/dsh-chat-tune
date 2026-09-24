@@ -2,8 +2,8 @@
 
 import {
   coerceSelectValue, stepIncludes, parseCommitNumber,
-  SIZE_STEPS, WIDTH_STEPS, LINE_STEPS, PARA_STEPS, FAMILY_PRESETS,
-  SIZE_MIN, SIZE_MAX, WIDTH_MIN, WIDTH_MAX, LINE_MIN, LINE_MAX, PARA_MIN, PARA_MAX,
+  WIDTH_STEPS, LINE_STEPS, PARA_STEPS, FAMILY_PRESETS,
+  WIDTH_MIN, WIDTH_MAX, LINE_MIN, LINE_MAX, PARA_MIN, PARA_MAX,
 } from './chat-tune-prefs.mjs'
 import { NS } from './chat-tune-i18n.mjs'
 import { getChatTuneSelect } from './chat-tune-select.mjs'
@@ -98,13 +98,9 @@ export function createSettingsCard(React, store) {
     return React.createElement('div', { className: 'dsh-chat-tune-group' },
       React.createElement('div', { className: 'dsh-chat-tune-title' }, t('cardTitle')),
       row('ct-enable', t('enable'), switchEl('ct-enable', prefs.enabled, (v) => setField('enabled', v))),
-      row('ct-size', t('fontSize'), customControl(
-        'ct-size', SIZE_STEPS, prefs.fontSize, prefs.sizeCustom, 'size.',
-        (v) => setPrefs(store.set(v == null ? { sizeCustom: true } : { sizeCustom: false, fontSize: v })),
-        (v) => setField('fontSize', v),
-        SIZE_MIN, SIZE_MAX,
-      )),
+      // Font size: owned by official settings → 字号 (FontSizeRow / --dsh-content-font-size).
       row('ct-family', t('fontFamily'), select('ct-family', familyOptions, prefs.fontFamily, (v) => setField('fontFamily', v), false)),
+      row('ct-font-global', t('fontGlobal'), switchEl('ct-font-global', prefs.fontGlobal, (v) => setField('fontGlobal', v))),
       row('ct-line', t('lineHeight'), customControl(
         'ct-line', LINE_STEPS, prefs.lineHeight, prefs.lineCustom, 'line.',
         (v) => setPrefs(store.set(v == null ? { lineCustom: true } : { lineCustom: false, lineHeight: v })),
@@ -124,6 +120,7 @@ export function createSettingsCard(React, store) {
         WIDTH_MIN, WIDTH_MAX,
       )),
       row('ct-mono', t('monoFollow'), switchEl('ct-mono', prefs.monoFollow, (v) => setField('monoFollow', v))),
+      row('ct-thicken', t('fontThicken'), switchEl('ct-thicken', prefs.fontThicken, (v) => setField('fontThicken', v))),
       row('ct-composer', t('composerFollow'), switchEl('ct-composer', prefs.composerFollow, (v) => setField('composerFollow', v))),
       row('ct-composer-width-only', t('composerWidthOnly'), switchEl('ct-composer-width-only', prefs.composerWidthOnly, (v) => setField('composerWidthOnly', v))),
       row('ct-sticky-prompt', t('stickyPrompt'), switchEl('ct-sticky-prompt', prefs.stickyPrompt, (v) => setField('stickyPrompt', v))),
@@ -132,13 +129,17 @@ export function createSettingsCard(React, store) {
 }
 
 export function registerSettings(ctx, React, store, t) {
-  const slots = ctx.get('slots')
+  // Prefer ctx.slots so Cordis binds this.ctx to the caller fiber (Desktop boot-safe).
+  const slots = ctx != null && ctx.slots != null
+    ? ctx.slots
+    : (ctx != null && typeof ctx.get === 'function' ? ctx.get('slots') : null)
   if (slots == null || React == null) return function () {}
   const Card = createSettingsCard(React, store)
   return slots.inject('settings.general.item', () => slots.register({
     name: 'settings.general.item',
     id: 'dsh-chat-tune',
-    order: 11,
+    // After Appearance(10), official FontSize(11), TranscriptView(12).
+    order: 13,
     locale: NS,
     label() { return t('cardTitle') },
   }, Card))

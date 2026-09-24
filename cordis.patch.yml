@@ -1,4 +1,4 @@
-# dsh bundle layer: conversation-area font/width tuning.
+# dsh bundle layer: conversation-area tuning + session menu extras.
 - insert:
     - id: dsh-chat-tune
       name: dsh-chat-tune

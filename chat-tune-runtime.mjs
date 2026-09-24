@@ -1,7 +1,7 @@
 // dsh-chat-tune —— Client half body. Applies CSS seams, owns prefs, registers settings.
 import { createPrefStore } from './chat-tune-prefs.mjs'
 import { buildChatCss, SETTINGS_CSS } from './chat-tune-styles.mjs'
-import { createTranslator } from './chat-tune-i18n.mjs'
+import { createTranslator, detectLang } from './chat-tune-i18n.mjs'
 import { registerSettings } from './chat-tune-settings.mjs'
 import {
   buildWidthHandleCss,
@@ -12,6 +12,8 @@ import { stickyPromptActive } from './chat-tune-sticky-logic.mjs'
 import { buildStickyCss } from './chat-tune-sticky-styles.mjs'
 import { createStickyPromptController } from './chat-tune-sticky.mjs'
 import { registerUserNodeOverride, restoreRetractedTurns } from './chat-tune-user-node.mjs'
+import { buildSettingsGearCss, createSettingsGearController } from './chat-tune-settings-gear.mjs'
+import { createSessionMenuController } from './chat-tune-session-menu.mjs'
 
 export function apply(ctx) {
   const doc = document
@@ -20,6 +22,20 @@ export function apply(ctx) {
   const t = i18n.t
   const widthHandle = createWidthHandleObserver(doc)
   const stickyPrompt = createStickyPromptController(doc)
+  const settingsGear = createSettingsGearController(doc, () => t('settingsGear'))
+  const sessionMenu = createSessionMenuController(doc, {
+    t,
+    detectLang: () => {
+      try {
+        const snap = ctx.locale && (ctx.locale.getLocale ? ctx.locale.getLocale() : ctx.locale.getSnapshot())
+        if (snap && typeof snap.active === 'string' && snap.active) return detectLang(snap.active)
+      } catch { /* fall through */ }
+      const tag = (doc.documentElement && doc.documentElement.lang)
+        || (typeof navigator !== 'undefined' ? navigator.language : '')
+        || 'zh'
+      return detectLang(tag)
+    },
+  })
   const React = getReact()
   let stopUserNode = null
 
@@ -29,6 +45,8 @@ export function apply(ctx) {
     const handleCss = buildWidthHandleCss(widthHandleActive(prefs))
     const stickyCss = buildStickyCss(stickyPromptActive(prefs))
     const css = SETTINGS_CSS
+      + '\n' + buildSettingsGearCss()
+      + '\n' + sessionMenu.css
       + (chat ? '\n' + chat : '')
       + (handleCss ? '\n' + handleCss : '')
       + (stickyCss ? '\n' + stickyCss : '')
@@ -65,6 +83,16 @@ export function apply(ctx) {
     applyStickyPrompt(prefs)
   }
 
+  try {
+    settingsGear.start()
+  } catch {
+    /* a gear failure must not wedge the client boot */
+  }
+  try {
+    sessionMenu.start(ctx)
+  } catch {
+    /* menu failure must not wedge the client boot */
+  }
   syncAll(store.get())
 
   const stopPrefs = store.subscribe(syncAll)
@@ -93,6 +121,8 @@ export function apply(ctx) {
     stopPrefs()
     widthHandle.stop()
     stickyPrompt.stop()
+    settingsGear.stop()
+    sessionMenu.stop()
     if (typeof stopUserNode === 'function') stopUserNode()
     stopUserNode = null
     if (typeof stopSettings === 'function') stopSettings()

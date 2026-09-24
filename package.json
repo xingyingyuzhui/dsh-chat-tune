@@ -1,7 +1,7 @@
 {
   "name": "dsh-chat-tune",
-  "version": "0.4.5",
-  "description": "Tune the conversation area: font, width, line height, paragraph spacing, and Cursor-like sticky user prompts. 对话区界面设置：字号 / 字体 / 行距 / 段距 / 宽度 / 滚动钉住本轮用户消息。",
+  "version": "0.5.0",
+  "description": "Tune the conversation area (font/width/sticky prompts) and session ⋯ extras (copy id, export Markdown, permanent delete). Official pin/rename/fork stay host-native. 对话区界面设置 + 会话菜单增强（复制 ID / 导出 MD / 永久删除）。",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -10,7 +10,10 @@
     "font",
     "width",
     "settings",
-    "sticky"
+    "sticky",
+    "session",
+    "export",
+    "markdown"
   ],
   "license": "MIT",
   "type": "module",
@@ -33,6 +36,11 @@
     "chat-tune-sticky.mjs",
     "chat-tune-user-node.mjs",
     "chat-tune-settings.mjs",
+    "chat-tune-settings-gear.mjs",
+    "chat-tune-session-md.mjs",
+    "chat-tune-session-identity.mjs",
+    "chat-tune-session-menu-styles.mjs",
+    "chat-tune-session-menu.mjs",
     "chat-tune-runtime.mjs",
     "cordis.patch.yml",
     "README.md",
@@ -56,7 +64,7 @@
     },
     "client": {
       "platform": "web",
-      "inject": ["slots", "locale"]
+      "inject": ["slots", "locale", "sessions", "timer"]
     }
   }
 }

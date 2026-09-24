@@ -30,6 +30,6 @@ test('client.js compiles without syntax errors and registers via __ModuleLoader_
     throw new Error(`Unexpected require in unit test: ${id}`)
   })
   assert.equal(exports.name, 'dsh-chat-tune')
-  assert.deepEqual([...exports.inject], ['slots', 'locale'])
+  assert.deepEqual([...exports.inject], ['slots', 'locale', 'sessions', 'timer'])
   assert.equal(typeof exports.apply, 'function')
 })

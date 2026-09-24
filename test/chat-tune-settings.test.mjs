@@ -3,7 +3,7 @@ import test from 'node:test'
 import { createPrefStore } from '../chat-tune-prefs.mjs'
 import { registerSettings } from '../chat-tune-settings.mjs'
 
-test('registerSettings mounts under general after appearance (order 11)', () => {
+test('registerSettings mounts under general after font-size and transcript-view (order 13)', () => {
   const registered = []
   const ctx = {
     get(name) {
@@ -25,7 +25,7 @@ test('registerSettings mounts under general after appearance (order 11)', () => 
   const dispose = registerSettings(ctx, { createElement() { return null } }, store, (key) => key)
   assert.equal(registered.length, 1)
   assert.equal(registered[0].options.id, 'dsh-chat-tune')
-  assert.equal(registered[0].options.order, 11)
+  assert.equal(registered[0].options.order, 13)
   assert.equal(registered[0].options.locale, 'dsh-chat-tune')
   assert.equal(typeof dispose, 'function')
 })

@@ -5,7 +5,8 @@
 
 import { getMessageText } from './chat-tune-i18n.mjs'
 
-const CONVERSATION_NS = 'conversation'
+// ui-chat owns user/steering; locale namespace is `chat` (was `conversation`).
+const CHAT_NS = 'chat'
 const NODE_PRIORITY = -1
 
 function pad2(n) {
@@ -609,10 +610,12 @@ export function createUserMessageView(React) {
  */
 export function registerUserNodeOverride(ctx, React) {
   currentCtx = ctx
-  const slots = ctx.get('slots')
+  const slots = ctx != null && ctx.slots != null
+    ? ctx.slots
+    : (ctx != null && typeof ctx.get === 'function' ? ctx.get('slots') : null)
   if (slots == null || React == null) return function () {}
   const View = createUserMessageView(React)
-  const opts = { name: 'conversation.chat.node', priority: NODE_PRIORITY, locale: CONVERSATION_NS }
+  const opts = { name: 'conversation.chat.node', priority: NODE_PRIORITY, locale: CHAT_NS }
   const stopUser = slots.inject('conversation.chat.node', function () {
     return slots.register(Object.assign({}, opts, { key: 'user' }), View)
   })

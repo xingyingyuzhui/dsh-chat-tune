@@ -22,7 +22,7 @@ export const DEFAULT_PARA = 16
 export const PARA_MIN = 0
 export const PARA_MAX = 80
 
-export const FAMILY_PRESETS = ['system', 'sans', 'serif', 'mono', 'pingfang', 'noto']
+export const FAMILY_PRESETS = ['system', 'sans', 'serif', 'mono', 'jetbrains-nerd', 'pingfang', 'noto']
 export const DEFAULT_FAMILY = 'system'
 
 export function coerceSelectValue(raw, numeric) {
@@ -73,6 +73,8 @@ export function normalizePrefs(raw) {
     lineCustom: value.lineCustom === true,
     paraCustom: value.paraCustom === true,
     monoFollow: value.monoFollow === true,
+    fontThicken: value.fontThicken === true,
+    fontGlobal: value.fontGlobal === true,
     composerFollow: value.composerFollow !== false,
     composerWidthOnly: value.composerWidthOnly !== false,
     stickyPrompt: value.stickyPrompt !== false,

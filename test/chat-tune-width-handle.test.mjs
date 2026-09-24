@@ -4,6 +4,7 @@ import {
   WIDTH_HANDLE_ATTR,
   WIDTH_HANDLE_HEIGHT_VAR,
   WIDTH_HANDLE_FALLBACK_PX,
+  WIDTH_HANDLE_Z_INDEX,
   buildWidthHandleCss,
   createWidthHandleObserver,
   widthHandleActive,
@@ -16,9 +17,15 @@ test('widthHandleActive respects enabled and composerWidthOnly', () => {
   assert.equal(widthHandleActive(normalizePrefs({ composerWidthOnly: false })), false)
 })
 
-test('buildWidthHandleCss requires both body markers in selector', () => {
+test('buildWidthHandleCss pins strip to bottom seat band above the composer', () => {
+  assert.equal(buildWidthHandleCss(false), '')
   const css = buildWidthHandleCss(true)
   assert.match(css, /body\[data-dsh-chat-tune\]\[data-dsh-chat-tune-width-only\]/)
+  assert.match(css, /top:auto!important/)
+  assert.match(css, /bottom:0!important/)
+  assert.match(css, new RegExp(`height:var\\(${WIDTH_HANDLE_HEIGHT_VAR.replace(/-/g, '\\-')}`))
+  assert.match(css, new RegExp(`z-index:${WIDTH_HANDLE_Z_INDEX}!important`))
+  assert.doesNotMatch(css, /clip-path/)
 })
 
 test('start sets body attr and publishes seat height', () => {
@@ -61,11 +68,27 @@ test('start sets body attr and publishes seat height', () => {
       delete this.attrs[key]
     },
   }
+  const seat = {
+    offsetHeight: 188,
+    getBoundingClientRect() {
+      return { top: 600, bottom: 788, left: 0, right: 100 }
+    },
+    closest(sel) {
+      if (sel === '[data-conversation-content]') {
+        return {
+          getBoundingClientRect() {
+            return { top: 0, bottom: 800, left: 0, right: 100 }
+          },
+        }
+      }
+      return null
+    },
+  }
   const doc = {
     documentElement: { style },
     body,
     querySelector(sel) {
-      if (sel === '[data-composer-seat]') return { offsetHeight: 188 }
+      if (sel === '[data-composer-seat]') return seat
       if (sel === '[data-slot="conversation"]') return {}
       return null
     },
@@ -74,7 +97,8 @@ test('start sets body attr and publishes seat height', () => {
   const obs = createWidthHandleObserver(doc)
   obs.start()
   assert.ok(Object.prototype.hasOwnProperty.call(body.attrs, WIDTH_HANDLE_ATTR))
-  assert.ok(calls.some((c) => c[0] === WIDTH_HANDLE_HEIGHT_VAR && c[1] === '188px'))
+  // fromBottom = 800 - 600 = 200
+  assert.ok(calls.some((c) => c[0] === WIDTH_HANDLE_HEIGHT_VAR && c[1] === '200px'))
   obs.stop()
   assert.equal(body.attrs[WIDTH_HANDLE_ATTR], undefined)
   assert.ok(calls.includes('disconnect'))
@@ -132,7 +156,11 @@ test('start is idempotent', () => {
       },
       removeAttribute() {},
     },
-    querySelector: () => ({ offsetHeight: 120 }),
+    querySelector: () => ({
+      offsetHeight: 120,
+      getBoundingClientRect: () => ({ top: 0, bottom: 120 }),
+      closest: () => null,
+    }),
   }
   const obs = createWidthHandleObserver(doc)
   obs.start()
