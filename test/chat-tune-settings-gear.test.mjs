@@ -8,6 +8,9 @@ import {
   createSettingsGearController,
   isAccountMenu,
   isAccountTrigger,
+  itemLabel,
+  labelMatches,
+  openSettingsFromFiber,
   settingsItem,
 } from '../chat-tune-settings-gear.mjs'
 
@@ -52,6 +55,7 @@ function match(node, sel) {
   if (sel === 'button[aria-label]') return node.tagName === 'BUTTON' && node.getAttribute('aria-label') != null
   if (sel === '[role="menu"]') return node.getAttribute('role') === 'menu'
   if (sel === '[role="menuitem"]') return node.getAttribute('role') === 'menuitem'
+  if (sel === '[class*="itemLabel"]') return String(node.className || '').includes('itemLabel')
   return false
 }
 
@@ -75,8 +79,23 @@ function docOf(root) {
   }
 }
 
-test('isAccountMenu requires settings and feedback rows', () => {
-  const settings = el('button', { role: 'menuitem' }, '设置')
+test('itemLabel prefers .itemLabel over shortcut sibling text', () => {
+  const item = el('button', { role: 'menuitem' }, '设置⌘,')
+  const title = el('span', {}, '设置')
+  title.className = 'itemLabel'
+  const shortcut = el('span', {}, '⌘,')
+  shortcut.className = 'shortcut'
+  append(item, title)
+  append(item, shortcut)
+  assert.equal(itemLabel(item), '设置')
+  assert.equal(labelMatches('设置⌘,', ['设置']), true)
+})
+
+test('isAccountMenu tolerates shortcut-bearing settings rows', () => {
+  const settings = el('button', { role: 'menuitem' }, '设置⌘,')
+  const title = el('span', {}, '设置')
+  title.className = 'itemLabel'
+  append(settings, title)
   const contact = el('button', { role: 'menuitem' }, '意见反馈')
   const signOut = el('button', { role: 'menuitem' }, '退出登录')
   assert.equal(isAccountMenu([settings, contact, signOut]), true)
@@ -97,20 +116,33 @@ test('buildSettingsGearCss lays the gear beside the account row', () => {
   assert.match(css, new RegExp(`\\[${HIDE_ATTR}\\]\\{display:none`))
 })
 
-test('mount inserts a gear and click activates the settings row', () => {
+test('openSettingsFromFiber calls the owner openSettings prop', () => {
+  const calls = []
+  const trigger = el('button', { 'aria-label': '账号菜单' })
+  trigger.__reactFiber$test = {
+    memoizedProps: {},
+    return: {
+      memoizedProps: { openSettings: () => { calls.push(1) } },
+      return: null,
+    },
+  }
+  assert.equal(openSettingsFromFiber(trigger), true)
+  assert.deepEqual(calls, [1])
+})
+
+test('mount inserts a gear and click prefers fiber openSettings', () => {
   const trigger = el('button', { 'aria-label': '账号菜单', 'aria-expanded': 'false' })
+  const calls = []
+  trigger.__reactFiber$test = {
+    memoizedProps: { openSettings: () => { calls.push('open') } },
+    return: null,
+  }
   const anchor = el('span')
   const row = el('div')
   append(anchor, trigger)
   append(row, anchor)
-  const settings = el('button', { role: 'menuitem' }, '设置')
-  const contact = el('button', { role: 'menuitem' }, '意见反馈')
-  const menu = el('div', { role: 'menu' })
-  append(menu, settings)
-  append(menu, contact)
   const root = el('div')
   append(root, row)
-  append(root, menu)
   const doc = docOf(root)
   const gear = createSettingsGearController(doc, () => '设置')
   gear.mount(trigger)
@@ -120,11 +152,11 @@ test('mount inserts a gear and click activates the settings row', () => {
   assert.match(button.innerHTML, /stroke-width="1\.3"/)
   assert.match(button.innerHTML, /M8 9\.75012/)
   button.listeners.click({ preventDefault() {}, stopPropagation() {} })
-  assert.equal(trigger.clicks, 1)
-  assert.equal(settings.clicks, 1)
+  assert.deepEqual(calls, ['open'])
+  assert.equal(trigger.clicks || 0, 0)
 })
 
-test('openSettings waits until the account menu is mounted', () => {
+test('openSettings waits until the account menu is mounted when fiber is absent', () => {
   const trigger = el('button', { 'aria-label': '账号菜单', 'aria-expanded': 'false' })
   const frames = []
   const doc = {
@@ -135,6 +167,9 @@ test('openSettings waits until the account menu is mounted', () => {
   }
   const gear = createSettingsGearController(doc, () => '设置')
   const settings = el('button', { role: 'menuitem' }, '设置')
+  const title = el('span', {}, '设置')
+  title.className = 'itemLabel'
+  append(settings, title)
   const contact = el('button', { role: 'menuitem' }, '意见反馈')
   const menu = el('div', { role: 'menu' })
   append(menu, settings)

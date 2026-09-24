@@ -1,6 +1,6 @@
 {
   "name": "dsh-chat-tune",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Tune the conversation area (font/width/sticky prompts) and session ⋯ extras (copy id, export Markdown, permanent delete). Official pin/rename/fork stay host-native. 对话区界面设置 + 会话菜单增强（复制 ID / 导出 MD / 永久删除）。",
   "keywords": [
     "dsh",
